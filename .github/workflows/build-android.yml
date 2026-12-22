@@ -27,8 +27,41 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Configure Pre-installed Android SDK
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK_ROOT" ]; then
+            echo "Android SDK directory not found at $SDK_ROOT"
+            exit 1
+          fi
+
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+
+          SDKMANAGER=""
+          for candidate in \
+            "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
+            "$SDK_ROOT/cmdline-tools/bin/sdkmanager" \
+            "$SDK_ROOT/tools/bin/sdkmanager"; do
+            if [ -x "$candidate" ]; then
+              SDKMANAGER="$candidate"
+              break
+            fi
+          done
+
+          if [ -n "$SDKMANAGER" ]; then
+            echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+            set +o pipefail
+            yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1 || true
+            set -o pipefail
+            if [ ! -d "$SDK_ROOT/platforms/android-35" ]; then
+              "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+            fi
+          fi
+
+          echo "Android SDK ready at: $SDK_ROOT"
+          ls -la "$SDK_ROOT/platforms" || true
 
       - name: Install web dependencies
         run: npm install --legacy-peer-deps
@@ -37,7 +70,7 @@ jobs:
         run: npm run build
 
       - name: Install Capacitor Android tooling
-        run: npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+        run: npm install --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
 
       - name: Generate and sync Android project
         run: |
@@ -45,6 +78,7 @@ jobs:
             npx cap add android
           fi
           npx cap sync android
+          echo "sdk.dir=$ANDROID_HOME" > android/local.properties
 
       - name: Configure Android Landscape Lock, Immersive Fullscreen, Hardware Acceleration & WebView Audio
         run: |
@@ -75,8 +109,8 @@ jobs:
                   super.onCreate(savedInstanceState);
                   setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
                   hideSystemBars();
-                  if (this.bridge != null && this.bridge.getWebView() != null) {
-                      WebSettings settings = this.bridge.getWebView().getSettings();
+                  if (getBridge() != null && getBridge().getWebView() != null) {
+                      WebSettings settings = getBridge().getWebView().getSettings();
                       settings.setMediaPlaybackRequiresUserGesture(false);
                   }
               }
@@ -89,6 +123,7 @@ jobs:
                   }
               }
 
+              @SuppressWarnings("deprecation")
               private void hideSystemBars() {
                   View decorView = getWindow().getDecorView();
                   decorView.setSystemUiVisibility(
@@ -102,7 +137,6 @@ jobs:
               }
           }
           EOF
-            sed -i 's/^          //' "$MAIN_ACT"
           fi
 
       - name: Build Debug APK
