@@ -220,7 +220,7 @@ export function HudEditorOverlay({
       <div
         {...makeDragHandlers('joystick')}
         style={styleFor('joystick')}
-        className="fixed bottom-16 left-5 sm:bottom-8 sm:left-8 w-[112px] h-[112px] rounded-full touch-joystick-base flex items-center justify-center cursor-grab active:cursor-grabbing"
+        className="fixed bottom-16 left-5 sm:bottom-6 sm:left-7 [@media(max-height:480px)]:bottom-4 [@media(max-height:480px)]:left-6 w-[112px] h-[112px] rounded-full touch-joystick-base flex items-center justify-center cursor-grab active:cursor-grabbing"
       >
         <div className="w-12 h-12 rounded-full touch-joystick-knob flex items-center justify-center text-[9px] font-bold text-white uppercase">
           Move
@@ -228,7 +228,7 @@ export function HudEditorOverlay({
       </div>
 
       {/* Draggable Right Action Cluster (exact same anchors as TouchControls) */}
-      <div className="fixed bottom-16 right-4 sm:bottom-8 sm:right-8 w-[212px] h-[228px] pointer-events-none">
+      <div className="fixed bottom-16 right-4 sm:bottom-6 sm:right-6 [@media(max-height:480px)]:bottom-3 [@media(max-height:480px)]:right-5 w-[212px] h-[228px] pointer-events-none">
         <div
           {...makeDragHandlers('fire')}
           style={styleFor('fire')}

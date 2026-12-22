@@ -140,7 +140,7 @@ export function TouchControls({
         ref={joyBaseRef}
         aria-label="Movement joystick"
         style={getControlStyle('joystick')}
-        className="fixed bottom-16 left-5 sm:bottom-8 sm:left-8 w-[112px] h-[112px] rounded-full touch-joystick-base pointer-events-auto flex items-center justify-center"
+        className="fixed bottom-16 left-5 sm:bottom-6 sm:left-7 [@media(max-height:480px)]:bottom-4 [@media(max-height:480px)]:left-6 w-[112px] h-[112px] rounded-full touch-joystick-base pointer-events-auto flex items-center justify-center"
         onPointerDown={(e) => {
           if (joyPointerId.current !== null) return;
           e.stopPropagation();
@@ -182,7 +182,7 @@ export function TouchControls({
       </div>
 
       {/* Right-Bottom: Ergonomic Arc of Elegant Transparent Circular Action Buttons */}
-      <div className="fixed bottom-16 right-4 sm:bottom-8 sm:right-8 w-[212px] h-[228px] pointer-events-none">
+      <div className="fixed bottom-16 right-4 sm:bottom-6 sm:right-6 [@media(max-height:480px)]:bottom-3 [@media(max-height:480px)]:right-5 w-[212px] h-[228px] pointer-events-none">
         {/* Primary Large Circular Fire / Shoot Button */}
         <button
           type="button"

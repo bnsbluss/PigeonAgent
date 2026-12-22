@@ -30,7 +30,7 @@ export function TitleOverlay({
       }}
     >
       {/* Top safe margin */}
-      <div className="px-6 pt-5 sm:px-10 sm:pt-7 flex items-center justify-between">
+      <div className="px-6 pt-5 sm:px-10 sm:pt-7 [@media(max-height:480px)]:pt-2 flex items-center justify-between">
         {bestScore > 0 ? (
           <div className="text-xs sm:text-sm font-medium text-slate-200/90 hud-text-stroke flex items-center gap-2">
             <span>Best Score</span>
@@ -45,12 +45,12 @@ export function TitleOverlay({
       </div>
 
       {/* Main Left-Third Title Lockup & 5-Item Main Menu */}
-      <div className="px-6 sm:px-10 md:px-14 max-w-md pointer-events-auto">
+      <div className="px-6 sm:px-10 md:px-14 [@media(max-height:480px)]:px-8 max-w-md pointer-events-auto">
         {/* Bespoke inline SVG Title Crest & Stencil Lockup */}
-        <div className="mb-3.5">
+        <div className="mb-3.5 [@media(max-height:480px)]:mb-2">
           <svg
             viewBox="0 0 420 122"
-            className="w-full max-w-[340px] sm:max-w-[370px] h-auto overflow-visible"
+            className="w-full max-w-[340px] sm:max-w-[370px] [@media(max-height:480px)]:max-w-[235px] h-auto overflow-visible"
             role="img"
             aria-label="Pigeon Agents"
           >
@@ -128,7 +128,7 @@ export function TitleOverlay({
 
         {/* Difficulty Segmented Selector */}
         <div
-          className="inline-flex items-center gap-1 p-1 rounded-full mb-4"
+          className="inline-flex items-center gap-1 p-1 rounded-full mb-4 [@media(max-height:480px)]:mb-2"
           style={{
             backgroundColor: 'rgba(15, 23, 36, 0.68)',
             border: '1px solid rgba(255, 255, 255, 0.22)',
@@ -143,7 +143,7 @@ export function TitleOverlay({
                 key={mode}
                 type="button"
                 onClick={() => onSelectDifficulty(mode)}
-                className={`px-4 py-1 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                className={`px-4 py-1 [@media(max-height:480px)]:py-0.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   active
                     ? 'bg-white text-slate-900'
                     : 'text-slate-200 hover:text-white'
@@ -156,7 +156,7 @@ export function TitleOverlay({
         </div>
 
         {/* 5-Button Main Menu Stack: New Game, Multiplayer, Setting, Help, Exit */}
-        <nav className="flex flex-col gap-2 w-full max-w-[270px]" aria-label="Main Menu">
+        <nav className="flex flex-col gap-2 [@media(max-height:480px)]:gap-1.5 w-full max-w-[270px] [@media(max-height:480px)]:max-w-[240px]" aria-label="Main Menu">
           <button
             type="button"
             data-start="true"
@@ -164,13 +164,13 @@ export function TitleOverlay({
               e.currentTarget.blur();
               onStart();
             }}
-            className="w-full px-6 py-3 rounded-full bg-[#e05641] hover:bg-[#eb6550] active:scale-[0.98] text-white font-display text-2xl tracking-wider font-bold uppercase shadow-lg cursor-pointer transition-transform text-left flex items-center justify-between focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2"
+            className="w-full px-6 py-3 [@media(max-height:480px)]:py-1.5 rounded-full bg-[#e05641] hover:bg-[#eb6550] active:scale-[0.98] text-white font-display text-2xl [@media(max-height:480px)]:text-lg tracking-wider font-bold uppercase shadow-lg cursor-pointer transition-transform text-left flex items-center justify-between focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2"
             style={{
               boxShadow: '0 10px 24px rgba(15, 23, 36, 0.48)',
             }}
           >
             <span>New Game</span>
-            <svg viewBox="0 0 24 24" className="w-5 h-5" fill="currentColor">
+            <svg viewBox="0 0 24 24" className="w-5 h-5 [@media(max-height:480px)]:w-4 [@media(max-height:480px)]:h-4" fill="currentColor">
               <path d="M8 5v14l11-7z" />
             </svg>
           </button>
@@ -178,7 +178,7 @@ export function TitleOverlay({
           <button
             type="button"
             onClick={onOpenMultiplayer}
-            className="w-full px-5 py-2.5 rounded-full text-white font-display text-xl tracking-wider font-bold uppercase cursor-pointer transition-colors text-left flex items-center justify-between hover:bg-white/15"
+            className="w-full px-5 py-2.5 [@media(max-height:480px)]:py-1.5 rounded-full text-white font-display text-xl [@media(max-height:480px)]:text-base tracking-wider font-bold uppercase cursor-pointer transition-colors text-left flex items-center justify-between hover:bg-white/15"
             style={{
               backgroundColor: 'rgba(18, 28, 42, 0.68)',
               border: '1px solid rgba(255, 255, 255, 0.24)',
@@ -193,7 +193,7 @@ export function TitleOverlay({
           <button
             type="button"
             onClick={onOpenSettings}
-            className="w-full px-5 py-2.5 rounded-full text-white font-display text-xl tracking-wider font-bold uppercase cursor-pointer transition-colors text-left flex items-center justify-between hover:bg-white/15"
+            className="w-full px-5 py-2.5 [@media(max-height:480px)]:py-1.5 rounded-full text-white font-display text-xl [@media(max-height:480px)]:text-base tracking-wider font-bold uppercase cursor-pointer transition-colors text-left flex items-center justify-between hover:bg-white/15"
             style={{
               backgroundColor: 'rgba(18, 28, 42, 0.68)',
               border: '1px solid rgba(255, 255, 255, 0.24)',
@@ -209,7 +209,7 @@ export function TitleOverlay({
           <button
             type="button"
             onClick={onOpenHelp}
-            className="w-full px-5 py-2.5 rounded-full text-white font-display text-xl tracking-wider font-bold uppercase cursor-pointer transition-colors text-left flex items-center justify-between hover:bg-white/15"
+            className="w-full px-5 py-2.5 [@media(max-height:480px)]:py-1.5 rounded-full text-white font-display text-xl [@media(max-height:480px)]:text-base tracking-wider font-bold uppercase cursor-pointer transition-colors text-left flex items-center justify-between hover:bg-white/15"
             style={{
               backgroundColor: 'rgba(18, 28, 42, 0.68)',
               border: '1px solid rgba(255, 255, 255, 0.24)',
@@ -226,7 +226,7 @@ export function TitleOverlay({
           <button
             type="button"
             onClick={onOpenExit}
-            className="w-full px-5 py-2 rounded-full text-slate-200 hover:text-white font-display text-lg tracking-wider font-bold uppercase cursor-pointer transition-colors text-left flex items-center justify-between hover:bg-rose-500/20"
+            className="w-full px-5 py-2 [@media(max-height:480px)]:py-1 rounded-full text-slate-200 hover:text-white font-display text-lg [@media(max-height:480px)]:text-sm tracking-wider font-bold uppercase cursor-pointer transition-colors text-left flex items-center justify-between hover:bg-rose-500/20"
             style={{
               backgroundColor: 'rgba(18, 28, 42, 0.56)',
               border: '1px solid rgba(255, 255, 255, 0.16)',
@@ -243,8 +243,8 @@ export function TitleOverlay({
       </div>
 
       {/* Single flat control-hint line in bottom safe margin */}
-      <div className="px-6 pb-4 sm:px-10 sm:pb-5">
-        <p className="text-[11px] sm:text-[13px] text-slate-100/85 hud-text-stroke tracking-wide">
+      <div className="px-6 pb-4 sm:px-10 sm:pb-5 [@media(max-height:480px)]:pb-2">
+        <p className="text-[11px] sm:text-[13px] [@media(max-height:480px)]:text-[10px] text-slate-100/85 hud-text-stroke tracking-wide">
           WASD Move · C Wall Cover · V / Ctrl Dodge Roll · E Eat Bread / Peck · RMB Binoculars · LMB Shoot · Space Flap · R Reload
         </p>
       </div>

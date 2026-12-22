@@ -3,6 +3,7 @@ import { GameHud } from './components/GameHud';
 import { HudEditorOverlay } from './components/HudEditorOverlay';
 import { LoadingScreen } from './components/LoadingScreen';
 import { MenuInfoModal, type MenuModalKind } from './components/MenuInfoModal';
+import { RotateLandscapeOverlay } from './components/RotateLandscapeOverlay';
 import { SettingsModal } from './components/SettingsModal';
 import { StatusModal } from './components/StatusModal';
 import { TitleOverlay } from './components/TitleOverlay';
@@ -15,7 +16,33 @@ import type { DifficultyMode, EquipSlot, HudSnapshot, RunSummary } from './game/
 function detectInitialTouchUi(): boolean {
   if (typeof window === 'undefined') return false;
   const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
-  return coarse || window.innerWidth <= 900;
+  return coarse || window.innerWidth <= 960;
+}
+
+function detectPortraitBlocked(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.innerHeight > window.innerWidth && window.innerWidth < 900;
+}
+
+async function tryLockLandscape(enterFullscreen: boolean): Promise<void> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  try {
+    if (enterFullscreen && !document.fullscreenElement && document.documentElement.requestFullscreen) {
+      await document.documentElement.requestFullscreen();
+    }
+  } catch {
+    // Fullscreen optional if disallowed by iframe/browser policy
+  }
+  try {
+    const orient = screen.orientation as unknown as {
+      lock?: (mode: string) => Promise<void>;
+    };
+    if (orient && typeof orient.lock === 'function') {
+      await orient.lock('landscape');
+    }
+  } catch {
+    // Native Android APK handles sensorLandscape directly via AndroidManifest
+  }
 }
 
 function isAutostartMode(): boolean {
@@ -82,6 +109,7 @@ export default function App() {
   const [summary, setSummary] = useState<RunSummary | null>(null);
   const [muted, setMuted] = useState<boolean>(() => loadSettings().muted);
   const [showTouchControls, setShowTouchControls] = useState<boolean>(detectInitialTouchUi);
+  const [isPortrait, setIsPortrait] = useState<boolean>(detectPortraitBlocked);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [hudEditorOpen, setHudEditorOpen] = useState(false);
   const [menuModal, setMenuModal] = useState<MenuModalKind>('none');
@@ -90,23 +118,28 @@ export default function App() {
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
 
-  // Sync touch controls automatically when viewport resizes across mobile/desktop threshold
+  // Sync touch controls & enforce landscape detection on resize / orientation change
   useEffect(() => {
     const onResize = () => {
-      if (window.innerWidth <= 900) {
+      if (window.innerWidth <= 960) {
         setShowTouchControls(true);
       }
+      setIsPortrait(detectPortraitBlocked());
     };
     window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+    };
   }, []);
 
   // Keep engine input guard informed whenever any overlay/modal is active
   useEffect(() => {
     const overlayActive =
-      isLoadingAssets || settingsOpen || hudEditorOpen || menuModal !== 'none';
+      isLoadingAssets || isPortrait || settingsOpen || hudEditorOpen || menuModal !== 'none';
     engineRef.current?.setMenuOverlayOpen(overlayActive);
-  }, [isLoadingAssets, settingsOpen, hudEditorOpen, menuModal]);
+  }, [isLoadingAssets, isPortrait, settingsOpen, hudEditorOpen, menuModal]);
 
   // Mount Babylon.js engine ONCE in isolated canvas container
   useEffect(() => {
@@ -173,8 +206,15 @@ export default function App() {
     setMenuModal('none');
     setSettingsOpen(false);
     setHudEditorOpen(false);
+    if (window.innerWidth <= 960) {
+      void tryLockLandscape(false);
+    }
     engineRef.current?.startGame(1, hud.difficulty);
   }, [hud.difficulty]);
+
+  const handleRequestLandscapeFullscreen = useCallback(() => {
+    void tryLockLandscape(true);
+  }, []);
 
   const handleSelectDifficulty = useCallback((mode: DifficultyMode) => {
     engineRef.current?.setDifficulty(mode);
@@ -351,6 +391,13 @@ export default function App() {
           settings={settings}
           onUpdateSettings={handleUpdateSettings}
           onDone={handleDoneHudEditor}
+        />
+      )}
+
+      {/* Portrait Device Gate: Force Landscape Orientation */}
+      {isPortrait && !webglError && (
+        <RotateLandscapeOverlay
+          onRequestLandscapeFullscreen={handleRequestLandscapeFullscreen}
         />
       )}
     </main>

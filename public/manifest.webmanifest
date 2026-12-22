@@ -1,0 +1,9 @@
+{
+  "name": "Pigeon Agents",
+  "short_name": "Pigeon Agents",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#152233",
+  "theme_color": "#152233"
+}
