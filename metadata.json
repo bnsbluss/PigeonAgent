@@ -1,0 +1,6 @@
+{
+  "name": "Pigeon Agents",
+  "description": "Low-poly 3D rooftop stealth shooter built with Babylon.js. Blend into the flock, spot undercover rival pigeon agents with binoculars, and eliminate your targets.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
