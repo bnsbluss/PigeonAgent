@@ -138,6 +138,15 @@ export function MenuInfoModal({ kind, onClose, onReturnToMenu }: MenuInfoModalPr
                   <div className="text-slate-300">Buka Setting untuk geser tombol HUD, atur ukuran/transparan, grafik, suara, resolusi & kamera POV</div>
                 </div>
               </div>
+
+              <div className="pt-2 border-t border-white/10 flex items-center justify-between text-xs text-slate-300">
+                <span className="uppercase tracking-[0.16em] text-[10px] text-slate-400">
+                  Credits
+                </span>
+                <span className="font-semibold text-[#93c5fd]">
+                  Game Created By HeavyRain
+                </span>
+              </div>
             </>
           )}
         </div>
