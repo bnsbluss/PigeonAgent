@@ -21,7 +21,9 @@ import {
 import {
   type MpConnectionStatus,
   MultiplayerClient,
+  isPackagedMobileWebView,
   loadSavedCallsign,
+  loadSavedServerUrl,
   saveCallsign,
 } from './game/multiplayerClient';
 import type {
@@ -171,6 +173,7 @@ export default function App() {
   const [mpOpen, setMpOpen] = useState(false);
   const [mpConnectionStatus, setMpConnectionStatus] = useState<MpConnectionStatus>('disconnected');
   const [callsign, setCallsign] = useState<string>(() => loadSavedCallsign());
+  const [mpServerUrl, setMpServerUrl] = useState<string>(() => loadSavedServerUrl());
   const [mpRooms, setMpRooms] = useState<RoomSummaryInfo[]>([]);
   const [activeRoom, setActiveRoom] = useState<RoomSnapshot | null>(null);
   const [mpLocalId, setMpLocalId] = useState<string | null>(null);
@@ -580,6 +583,17 @@ export default function App() {
     saveCallsign(nextName);
   }, []);
 
+  const handleSaveServerUrl = useCallback(
+    (nextUrl: string) => {
+      setMpServerUrl(nextUrl.trim());
+      setMpError(null);
+      const client = ensureMpClient();
+      client.setServerUrl(nextUrl);
+      client.connect();
+    },
+    [ensureMpClient],
+  );
+
   const handleCreateRoom = useCallback(
     (mapId: MapId, fillBots: boolean) => {
       setMpError(null);
@@ -797,12 +811,15 @@ export default function App() {
         <MultiplayerLobbyModal
           connectionStatus={mpConnectionStatus}
           callsign={callsign}
+          serverUrl={mpServerUrl}
+          isAndroidApp={isPackagedMobileWebView()}
           rooms={mpRooms}
           activeRoom={activeRoom}
           localPlayerId={mpLocalId}
           roundResult={mpRoundResult}
           errorMessage={mpError}
           onCallsignChange={handleCallsignChange}
+          onSaveServerUrl={handleSaveServerUrl}
           onRefreshRooms={() => mpClientRef.current?.requestRoomsList()}
           onCreateRoom={handleCreateRoom}
           onJoinRoom={handleJoinRoom}

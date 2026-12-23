@@ -67,6 +67,8 @@ jobs:
         run: npm install --legacy-peer-deps
 
       - name: Build web bundle (Vite)
+        env:
+          VITE_MP_SERVER_URL: ${{ vars.MP_SERVER_URL }}
         run: |
           npm run build
           rm -f dist/*.apk
@@ -86,8 +88,8 @@ jobs:
       - name: Bump Android Version & Configure Landscape Lock, Fullscreen, WebView Audio & Native Exit Bridge
         run: |
           APP_GRADLE="android/app/build.gradle"
-          VERSION_CODE=$(( ${{ github.run_number }} + 10 ))
-          VERSION_NAME="2.0.${{ github.run_number }}"
+          VERSION_CODE=$(( ${{ github.run_number }} + 20 ))
+          VERSION_NAME="1.2"
           if [ -f "$APP_GRADLE" ]; then
             sed -i "s/versionCode [0-9]\+/versionCode ${VERSION_CODE}/g" "$APP_GRADLE"
             sed -i "s/versionName \"[^\"]*\"/versionName \"${VERSION_NAME}\"/g" "$APP_GRADLE"
@@ -183,6 +185,6 @@ jobs:
       - name: Upload Android APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: pigeon-agents-android-v2.0.${{ github.run_number }}
+          name: pigeon-agents-android-v1.2-b${{ github.run_number }}
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30

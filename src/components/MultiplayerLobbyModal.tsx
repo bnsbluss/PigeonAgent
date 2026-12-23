@@ -11,12 +11,15 @@ import type { MapId } from '../game/types';
 interface MultiplayerLobbyModalProps {
   connectionStatus: MpConnectionStatus;
   callsign: string;
+  serverUrl: string;
+  isAndroidApp: boolean;
   rooms: RoomSummaryInfo[];
   activeRoom: RoomSnapshot | null;
   localPlayerId: string | null;
   roundResult: MultiplayerRoundResult | null;
   errorMessage: string | null;
   onCallsignChange: (name: string) => void;
+  onSaveServerUrl: (url: string) => void;
   onRefreshRooms: () => void;
   onCreateRoom: (mapId: MapId, fillBots: boolean) => void;
   onJoinRoom: (code: string) => void;
@@ -30,12 +33,15 @@ interface MultiplayerLobbyModalProps {
 export function MultiplayerLobbyModal({
   connectionStatus,
   callsign,
+  serverUrl,
+  isAndroidApp,
   rooms,
   activeRoom,
   localPlayerId,
   roundResult,
   errorMessage,
   onCallsignChange,
+  onSaveServerUrl,
   onRefreshRooms,
   onCreateRoom,
   onJoinRoom,
@@ -49,6 +55,10 @@ export function MultiplayerLobbyModal({
   const [fillBots, setFillBots] = useState<boolean>(activeRoom?.fillBots ?? true);
   const [joinCode, setJoinCode] = useState('');
   const [copied, setCopied] = useState(false);
+  const [serverDraft, setServerDraft] = useState(serverUrl);
+  const [showServerPanel, setShowServerPanel] = useState<boolean>(
+    isAndroidApp || connectionStatus === 'no_server',
+  );
 
   const isHost = Boolean(activeRoom && localPlayerId && activeRoom.hostId === localPlayerId);
 
@@ -91,16 +101,38 @@ export function MultiplayerLobbyModal({
                 className={`inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
                   connectionStatus === 'connected'
                     ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/35'
-                    : 'bg-amber-500/20 text-amber-200 border border-amber-400/35'
+                    : connectionStatus === 'disconnected'
+                      ? 'bg-rose-500/20 text-rose-200 border border-rose-400/35'
+                      : 'bg-amber-500/20 text-amber-200 border border-amber-400/35'
                 }`}
               >
                 <span
                   className={`w-1.5 h-1.5 rounded-full ${
-                    connectionStatus === 'connected' ? 'bg-emerald-400' : 'bg-amber-300'
+                    connectionStatus === 'connected'
+                      ? 'bg-emerald-400'
+                      : connectionStatus === 'disconnected'
+                        ? 'bg-rose-400'
+                        : 'bg-amber-300'
                   }`}
                 />
-                {connectionStatus === 'connected' ? 'Terhubung' : 'Menyambung...'}
+                {connectionStatus === 'connected'
+                  ? 'Terhubung'
+                  : connectionStatus === 'no_server'
+                    ? 'Atur Server'
+                    : connectionStatus === 'disconnected'
+                      ? 'Terputus'
+                      : 'Menyambung...'}
               </span>
+              {!activeRoom && (
+                <button
+                  type="button"
+                  data-testid="mp-toggle-server-btn"
+                  onClick={() => setShowServerPanel((prev) => !prev)}
+                  className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-800/90 hover:bg-slate-700 text-sky-200 border border-white/15 cursor-pointer"
+                >
+                  Server
+                </button>
+              )}
             </div>
             <h2 className="font-display text-2xl sm:text-3xl [@media(max-height:480px)]:text-xl font-extrabold uppercase tracking-wide text-white leading-tight">
               {activeRoom ? `Lobi Room · ${activeRoom.code}` : 'Lobi Multiplayer Merpati'}
@@ -175,6 +207,49 @@ export function MultiplayerLobbyModal({
           {!activeRoom ? (
             /* ==================== BROWSE / CREATE / JOIN VIEW ==================== */
             <div className="space-y-3.5 [@media(max-height:480px)]:space-y-2">
+              {/* Server Multiplayer URL Config (auto-shown on Android APK or when disconnected) */}
+              {(showServerPanel ||
+                connectionStatus === 'no_server' ||
+                connectionStatus === 'disconnected') && (
+                <div
+                  className="rounded-xl p-3 [@media(max-height:480px)]:p-2 bg-sky-950/55 border border-sky-400/35 space-y-2"
+                  data-testid="mp-server-panel"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <label
+                      htmlFor="mp-server-url"
+                      className="text-[11px] font-bold uppercase tracking-wider text-sky-200"
+                    >
+                      Alamat Server Multiplayer Online / LAN
+                    </label>
+                    <span className="text-[10px] text-slate-300">
+                      {connectionStatus === 'no_server'
+                        ? 'APK Android butuh alamat server online (Cloud Run / Publish) atau IP LAN'
+                        : 'Kosongkan untuk pakai server bawaan web'}
+                    </span>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      id="mp-server-url"
+                      type="text"
+                      value={serverDraft}
+                      onChange={(e) => setServerDraft(e.target.value)}
+                      placeholder="Contoh: https://pigeon-agents-xxx.run.app atau 192.168.1.5:3000"
+                      data-testid="mp-server-url-input"
+                      className="flex-1 px-3 py-1.5 rounded-lg bg-slate-950/85 border border-white/15 text-xs font-mono-num text-white outline-none focus:border-sky-400"
+                    />
+                    <button
+                      type="button"
+                      data-testid="mp-server-connect-btn"
+                      onClick={() => onSaveServerUrl(serverDraft)}
+                      className="px-4 py-1.5 rounded-lg bg-[#3866a8] hover:bg-[#4679c4] text-white text-xs font-bold uppercase tracking-wider cursor-pointer shrink-0"
+                    >
+                      Sambungkan
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Callsign Bar */}
               <div className="flex flex-col sm:flex-row sm:items-center gap-2 bg-slate-900/65 border border-white/10 rounded-xl p-3 [@media(max-height:480px)]:px-2.5 [@media(max-height:480px)]:py-1.5">
                 <label

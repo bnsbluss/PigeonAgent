@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {
+  isPackagedMobileWebView,
+  normalizeMultiplayerServerUrl,
+} from './multiplayerClient.ts';
 import { MultiplayerRoomManager } from './multiplayerServer.ts';
 import { sanitizeCallsign, sanitizeRoomCode } from './multiplayerTypes.ts';
 
@@ -7,6 +11,40 @@ test('sanitizers strip unsafe control/HTML chars and normalize room codes', () =
   assert.equal(sanitizeCallsign('  <HeavyRain>\n\t  '), 'HeavyRain');
   assert.equal(sanitizeCallsign('a'), 'Agent');
   assert.equal(sanitizeRoomCode(' ab-39!z '), 'AB39Z');
+});
+
+test('multiplayer server URL normalizer handles HTTPS, LAN IPs, bare domains, and rejects invalid protocols', () => {
+  assert.equal(
+    normalizeMultiplayerServerUrl('https://pigeon-agents.run.app'),
+    'wss://pigeon-agents.run.app/ws',
+  );
+  assert.equal(
+    normalizeMultiplayerServerUrl('https://pigeon-agents.run.app/'),
+    'wss://pigeon-agents.run.app/ws',
+  );
+  assert.equal(
+    normalizeMultiplayerServerUrl('http://192.168.1.5:3000'),
+    'ws://192.168.1.5:3000/ws',
+  );
+  assert.equal(
+    normalizeMultiplayerServerUrl('192.168.1.5:3000'),
+    'ws://192.168.1.5:3000/ws',
+  );
+  assert.equal(
+    normalizeMultiplayerServerUrl('my-pigeon-server.onrender.com'),
+    'wss://my-pigeon-server.onrender.com/ws',
+  );
+  assert.equal(normalizeMultiplayerServerUrl('javascript:alert(1)'), null);
+  assert.equal(normalizeMultiplayerServerUrl('   '), null);
+
+  assert.equal(
+    isPackagedMobileWebView({ protocol: 'https:', hostname: 'localhost', port: '' }, false),
+    true,
+  );
+  assert.equal(
+    isPackagedMobileWebView({ protocol: 'http:', hostname: 'localhost', port: '3000' }, false),
+    false,
+  );
 });
 
 test('room creation, joining, host-only config, and live match start', () => {

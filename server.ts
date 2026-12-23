@@ -34,6 +34,21 @@ async function startServer(): Promise<void> {
     }
   }
 
+  // Allow Android Capacitor WebView origins to query health & active rooms
+  app.use('/api', (req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS');
+    }
+    if (req.method === 'OPTIONS') {
+      res.sendStatus(204);
+      return;
+    }
+    next();
+  });
+
   // Health & public active room directory API
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });

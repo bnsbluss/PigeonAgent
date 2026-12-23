@@ -8,9 +8,10 @@ import type {
   RoomSummaryInfo,
   ServerWsMessage,
 } from './multiplayerTypes';
+import { isNativeAndroidApp } from './nativeBridge';
 import type { MapId, Vec3, WeaponId } from './types';
 
-export type MpConnectionStatus = 'disconnected' | 'connecting' | 'connected';
+export type MpConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'no_server';
 
 export interface MultiplayerClientHandlers {
   onConnectionChange?: (status: MpConnectionStatus) => void;
@@ -30,6 +31,7 @@ export interface MultiplayerClientHandlers {
 }
 
 const CALLSIGN_STORAGE_KEY = 'pigeon_agents_callsign_v1';
+const SERVER_URL_STORAGE_KEY = 'pigeon_agents_mp_server_v1';
 
 export function loadSavedCallsign(): string {
   try {
@@ -50,15 +52,116 @@ export function saveCallsign(name: string): void {
   }
 }
 
-export function resolveWebSocketUrl(): string {
+export function getBuildTimeServerUrl(): string {
+  try {
+    const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
+    return (env?.VITE_MP_SERVER_URL ?? '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function loadSavedServerUrl(): string {
+  try {
+    const saved = window.localStorage.getItem(SERVER_URL_STORAGE_KEY);
+    if (saved && saved.trim().length > 0) return saved.trim();
+  } catch {
+    // Ignore storage error
+  }
+  return getBuildTimeServerUrl();
+}
+
+export function saveServerUrl(raw: string): void {
+  try {
+    const clean = raw.trim();
+    if (!clean) {
+      window.localStorage.removeItem(SERVER_URL_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(SERVER_URL_STORAGE_KEY, clean);
+    }
+  } catch {
+    // Ignore storage error
+  }
+}
+
+/**
+ * Normalizes a user-supplied server address (HTTPS URL, HTTP LAN IP, or bare hostname)
+ * into a valid WebSocket endpoint ending in `/ws`.
+ * Examples:
+ *  - "https://pigeon-xyz.run.app"   -> "wss://pigeon-xyz.run.app/ws"
+ *  - "http://192.168.1.5:3000"      -> "ws://192.168.1.5:3000/ws"
+ *  - "192.168.1.5:3000"             -> "ws://192.168.1.5:3000/ws"
+ *  - "pigeon-xyz.onrender.com"      -> "wss://pigeon-xyz.onrender.com/ws"
+ */
+export function normalizeMultiplayerServerUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  let candidate = trimmed;
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(candidate)) {
+    const isLocalIpOrHost =
+      /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(candidate);
+    candidate = `${isLocalIpOrHost ? 'http' : 'https'}://${candidate}`;
+  }
+
+  try {
+    const parsed = new URL(candidate);
+    const proto = parsed.protocol.toLowerCase();
+    if (proto !== 'http:' && proto !== 'https:' && proto !== 'ws:' && proto !== 'wss:') {
+      return null;
+    }
+    if (!parsed.hostname) return null;
+    const wsProto = proto === 'https:' || proto === 'wss:' ? 'wss:' : 'ws:';
+    let pathname = parsed.pathname.replace(/\/+$/, '');
+    if (!pathname || pathname === '/') {
+      pathname = '/ws';
+    } else if (!pathname.endsWith('/ws')) {
+      pathname = `${pathname}/ws`;
+    }
+    return `${wsProto}//${parsed.host}${pathname}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Detects packaged Capacitor Android/iOS WebView local origins (`https://localhost`,
+ * `capacitor://localhost`, `file://`) where NO local Node.js WebSocket server exists.
+ */
+export function isPackagedMobileWebView(
+  loc?: { protocol: string; hostname: string; port?: string },
+  nativeFlag?: boolean,
+): boolean {
+  if (nativeFlag ?? isNativeAndroidApp()) return true;
+  const target = loc ?? (typeof window !== 'undefined' ? window.location : null);
+  if (!target) return false;
+  if (target.protocol === 'capacitor:' || target.protocol === 'file:') return true;
+  if (target.hostname === 'localhost' && target.protocol === 'https:' && !target.port) {
+    return true;
+  }
+  return false;
+}
+
+export function resolveWebSocketUrl(customServerUrl?: string | null): string | null {
+  const candidate =
+    typeof customServerUrl === 'string' && customServerUrl.trim().length > 0
+      ? customServerUrl
+      : loadSavedServerUrl();
+  if (candidate) {
+    return normalizeMultiplayerServerUrl(candidate);
+  }
   if (typeof window === 'undefined') return 'ws://localhost:3000/ws';
+  if (isPackagedMobileWebView()) {
+    // Inside Android APK without a configured remote server URL -> don't spin on wss://localhost/ws
+    return null;
+  }
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${proto}//${window.location.host}/ws`;
 }
 
 /**
  * Resilient WebSocket client for real-time Pigeon Agents multiplayer.
- * Supports automatic reconnection and clean event dispatching.
+ * Supports automatic reconnection, custom server URLs for Android APK, and clean event dispatching.
  */
 export class MultiplayerClient {
   private ws: WebSocket | null = null;
@@ -68,6 +171,8 @@ export class MultiplayerClient {
   private shouldStayConnected = false;
   private reconnectTimer: number | null = null;
   private pendingQueue: ClientWsMessage[] = [];
+  private customServerUrl: string = loadSavedServerUrl();
+  private failedAttempts = 0;
 
   constructor(handlers: MultiplayerClientHandlers) {
     this.handlers = handlers;
@@ -85,9 +190,39 @@ export class MultiplayerClient {
     return this.status;
   }
 
+  public getServerUrl(): string {
+    return this.customServerUrl;
+  }
+
+  public setServerUrl(rawUrl: string): void {
+    const clean = rawUrl.trim();
+    this.customServerUrl = clean;
+    saveServerUrl(clean);
+    this.failedAttempts = 0;
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.ws) {
+      const old = this.ws;
+      this.ws = null;
+      try {
+        old.close();
+      } catch {
+        // Ignore close errors
+      }
+    }
+    if (this.shouldStayConnected) {
+      this.openSocket();
+    }
+  }
+
   public connect(): void {
     this.shouldStayConnected = true;
-    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+    if (
+      this.ws &&
+      (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)
+    ) {
       return;
     }
     this.openSocket();
@@ -101,12 +236,13 @@ export class MultiplayerClient {
     }
     this.pendingQueue = [];
     if (this.ws) {
+      const old = this.ws;
+      this.ws = null;
       try {
-        this.ws.close();
+        old.close();
       } catch {
         // Ignore close errors
       }
-      this.ws = null;
     }
     this.setStatus('disconnected');
   }
@@ -122,15 +258,23 @@ export class MultiplayerClient {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
+    const wsUrl = resolveWebSocketUrl(this.customServerUrl);
+    if (!wsUrl) {
+      this.setStatus('no_server');
+      return;
+    }
+
     this.setStatus('connecting');
     try {
-      const ws = new WebSocket(resolveWebSocketUrl());
+      const ws = new WebSocket(wsUrl);
       this.ws = ws;
+      let opened = false;
 
       ws.onopen = () => {
         if (this.ws !== ws) return;
+        opened = true;
+        this.failedAttempts = 0;
         this.setStatus('connected');
-        // Flush any queued messages cleanly
         while (this.pendingQueue.length > 0 && ws.readyState === WebSocket.OPEN) {
           const msg = this.pendingQueue.shift();
           if (msg) ws.send(JSON.stringify(msg));
@@ -147,22 +291,31 @@ export class MultiplayerClient {
       };
 
       ws.onclose = () => {
-        if (this.ws === ws) {
-          this.ws = null;
+        if (this.ws !== ws) return;
+        this.ws = null;
+        if (!opened) {
+          this.failedAttempts++;
+          if (this.failedAttempts === 1 && this.customServerUrl) {
+            this.handlers.onError?.(
+              'Tidak bisa terhubung ke server tersebut. Pastikan server online aktif & alamat URL benar.',
+            );
+          }
         }
         this.setStatus('disconnected');
         if (this.shouldStayConnected) {
+          const delayMs = this.failedAttempts >= 2 ? 4000 : 2000;
           this.reconnectTimer = window.setTimeout(() => {
             if (this.shouldStayConnected) this.openSocket();
-          }, 1800);
+          }, delayMs);
         }
       };
 
       ws.onerror = () => {
-        // Close event handles reconnect cleanly
+        // Close event handles status & reconnect cleanly
       };
     } catch {
       this.setStatus('disconnected');
+      this.handlers.onError?.('Alamat server tidak valid. Contoh: https://nama-app.run.app');
     }
   }
 
@@ -216,7 +369,10 @@ export class MultiplayerClient {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(msg));
     } else if (msg.type !== 'player:state') {
-      // Buffer non-high-frequency control messages while connecting
+      if (this.status === 'no_server') {
+        this.handlers.onError?.('Masukkan alamat server Multiplayer terlebih dahulu lalu tekan Sambungkan.');
+        return;
+      }
       if (this.pendingQueue.length < 16) {
         this.pendingQueue.push(msg);
       }
@@ -227,6 +383,7 @@ export class MultiplayerClient {
   }
 
   public requestRoomsList(): void {
+    if (this.status === 'no_server') return;
     this.send({ type: 'rooms:list' });
   }
 
