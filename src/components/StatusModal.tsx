@@ -5,6 +5,7 @@ interface StatusModalProps {
   phase: GamePhase;
   summary: RunSummary | null;
   mission: number;
+  mapName?: string;
   score: number;
   agentsRemaining: number;
   onResume: () => void;
@@ -18,6 +19,7 @@ export function StatusModal({
   phase,
   summary,
   mission,
+  mapName,
   score,
   agentsRemaining,
   onResume,
@@ -56,7 +58,7 @@ export function StatusModal({
         {/* Header */}
         <div className="mb-5">
           <div className="text-xs font-semibold tracking-widest uppercase text-slate-400 mb-1">
-            Rooftop Operation {summary?.mission ?? mission}
+            Op {summary?.mission ?? mission} · {summary?.mapName ?? mapName ?? 'Downtown Rooftop'}
           </div>
           <h2
             className={`font-display text-4xl font-extrabold tracking-wide uppercase leading-none ${

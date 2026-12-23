@@ -1,25 +1,91 @@
 import { useEffect, useState } from 'react';
+import { getEmoteDefinition } from '../game/emotes';
 import { formatMatchTimer } from '../game/rules';
-import type { EquipSlot, HudSnapshot } from '../game/types';
+import type { EquipSlot, HudSnapshot, WeaponId } from '../game/types';
+import { WEAPON_ORDER, WEAPON_SPECS, isWeaponSlot } from '../game/weapons';
 
 interface GameHudProps {
   hud: HudSnapshot;
   muted: boolean;
   showTouchControls: boolean;
+  emoteWheelOpen?: boolean;
   onSelectEquip: (slot: EquipSlot) => void;
   onTogglePause: () => void;
   onToggleMute: () => void;
   onToggleTouchControls: () => void;
+  onToggleEmoteWheel?: () => void;
+  onSkipDeathCam?: () => void;
+  onCycleGhostFocus?: () => void;
+  onGhostVerticalChange?: (dir: -1 | 0 | 1) => void;
+  onLeaveMultiplayer?: () => void;
+}
+
+function WeaponIcon({ weapon }: { weapon: WeaponId }) {
+  if (weapon === 'sniper') {
+    return (
+      <svg viewBox="0 0 36 16" className="w-7 h-3.5 sm:w-8 sm:h-4 text-white" fill="currentColor">
+        <rect x="2" y="7" width="8" height="3.2" rx="1" />
+        <rect x="9" y="6" width="12" height="3.5" rx="0.8" />
+        <rect x="20" y="6.6" width="14" height="1.8" rx="0.6" />
+        <rect x="12" y="3" width="9" height="2.2" rx="1" />
+        <rect x="15" y="9.4" width="2.4" height="4" rx="0.5" />
+      </svg>
+    );
+  }
+  if (weapon === 'ak47') {
+    return (
+      <svg viewBox="0 0 36 16" className="w-7 h-3.5 sm:w-8 sm:h-4 text-white" fill="currentColor">
+        <path d="M2 7.2l6-1.2v4.4l-6 1.2z" />
+        <rect x="8" y="5.5" width="15" height="3.6" rx="0.8" />
+        <rect x="22" y="6.2" width="12" height="1.9" rx="0.6" />
+        <path d="M16 9h3.2l1.6 5.5-2.8.6z" />
+        <rect x="11" y="9" width="2.4" height="3.8" rx="0.5" />
+      </svg>
+    );
+  }
+  if (weapon === 'mp7') {
+    return (
+      <svg viewBox="0 0 36 16" className="w-7 h-3.5 sm:w-8 sm:h-4 text-white" fill="currentColor">
+        <rect x="5" y="4.8" width="18" height="4.2" rx="1" />
+        <rect x="23" y="5.8" width="8" height="2" rx="0.6" />
+        <rect x="11" y="9" width="3.2" height="5.5" rx="0.6" />
+        <rect x="19" y="9" width="2.3" height="3.8" rx="0.5" />
+      </svg>
+    );
+  }
+  if (weapon === 'uzi') {
+    return (
+      <svg viewBox="0 0 36 16" className="w-7 h-3.5 sm:w-8 sm:h-4 text-white" fill="currentColor">
+        <rect x="8" y="4.5" width="14" height="4.6" rx="0.9" />
+        <rect x="22" y="5.6" width="6" height="2.1" rx="0.5" />
+        <rect x="13.5" y="9" width="3.2" height="6" rx="0.6" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 24 24" className="w-4 h-4 sm:w-5 sm:h-5 text-white" fill="currentColor">
+      <circle cx="12" cy="14" r="6.5" />
+      <rect x="10" y="5.2" width="4" height="2.8" rx="0.8" />
+      <path d="M14 5.5c2-1.8 3.8-1.5 4.6-.5" fill="none" stroke="#fbbf24" strokeWidth="2" strokeLinecap="round" />
+      <circle cx="19" cy="5.5" r="1.5" fill="#ef4444" />
+    </svg>
+  );
 }
 
 export function GameHud({
   hud,
   muted,
   showTouchControls,
+  emoteWheelOpen = false,
   onSelectEquip,
   onTogglePause,
   onToggleMute,
   onToggleTouchControls,
+  onToggleEmoteWheel,
+  onSkipDeathCam,
+  onCycleGhostFocus,
+  onGhostVerticalChange,
+  onLeaveMultiplayer,
 }: GameHudProps) {
   // Delayed trailing ghost bar for player HP damage readability
   const [ghostHp, setGhostHp] = useState(hud.hp);
@@ -41,16 +107,134 @@ export function GameHud({
   const hpColor =
     hpPct > 55 ? '#58c964' : hpPct > 28 ? '#eab308' : '#ef4444';
 
-  const slots: Array<{ id: EquipSlot; keyLabel: string; name: string }> = [
-    { id: 'disguise', keyLabel: '1', name: 'Blend' },
-    { id: 'pistol', keyLabel: '2', name: 'Pistol' },
-    { id: 'binoculars', keyLabel: '3', name: 'Optics' },
-  ];
+  const isSniperScope = hud.zoomed && hud.equip === 'sniper';
+  const holdingWeapon = isWeaponSlot(hud.equip);
+  const activeSpec = WEAPON_SPECS[hud.activeWeapon];
+  const inDeathCam = Boolean(hud.deathCam);
+  const inGhostMode = hud.spectatingGhost && !inDeathCam;
 
   return (
     <div className="fixed inset-0 z-10 pointer-events-none overflow-hidden">
-      {/* Binoculars Twin-Circle Optical Mask (matching video frames 0:06 & 0:30) */}
-      {hud.zoomed && (
+      {/* Ethereal Spectral Vignette when Floating as a Ghost Bird */}
+      {inGhostMode && (
+        <div
+          className="fixed inset-0 pointer-events-none"
+          style={{
+            background:
+              'radial-gradient(circle at 50% 50%, rgba(56, 189, 248, 0) 56%, rgba(14, 116, 144, 0.34) 100%)',
+          }}
+        />
+      )}
+
+      {/* 3D-Projected Real Active Player Identity Markers in Ghost Spectator Mode! */}
+      {inGhostMode &&
+        hud.ghostMarkers.map((m) => {
+          const hpRatio = Math.max(0, Math.min(100, (m.hp / Math.max(1, m.maxHp)) * 100));
+          return (
+            <div
+              key={m.id}
+              data-ghost-marker={m.id}
+              className="fixed -translate-x-1/2 -translate-y-full pointer-events-none select-none flex flex-col items-center"
+              style={{
+                left: `${(m.screenX * 100).toFixed(2)}%`,
+                top: `${(m.screenY * 100).toFixed(2)}%`,
+              }}
+            >
+              <div
+                className="px-2 py-1 rounded-lg backdrop-blur-sm shadow-lg flex flex-col items-center min-w-[96px]"
+                style={{
+                  backgroundColor: m.isBot
+                    ? 'rgba(52, 34, 12, 0.84)'
+                    : 'rgba(6, 46, 38, 0.88)',
+                  border: m.isBot
+                    ? '1px solid rgba(251, 191, 36, 0.7)'
+                    : '1.5px solid rgba(52, 211, 153, 0.9)',
+                }}
+              >
+                <div className="flex items-center gap-1 text-[10px] font-extrabold tracking-wide text-white leading-none whitespace-nowrap">
+                  <span className={m.isBot ? 'text-amber-300' : 'text-emerald-300'}>
+                    {m.isBot ? '◆' : '★'}
+                  </span>
+                  <span>{m.name}</span>
+                </div>
+                <div className="w-full h-1 rounded-full bg-slate-900/90 overflow-hidden mt-1">
+                  <div
+                    className="h-full"
+                    style={{
+                      width: `${hpRatio}%`,
+                      backgroundColor: m.isBot ? '#fbbf24' : '#34d399',
+                    }}
+                  />
+                </div>
+                <div className="flex items-center gap-1.5 mt-0.5 text-[9px] font-mono-num text-slate-200/90 leading-none whitespace-nowrap">
+                  <span className="font-bold">{m.statusLabel}</span>
+                  <span>·</span>
+                  <span>{m.weaponLabel}</span>
+                  <span>·</span>
+                  <span>{m.distanceMeters}m</span>
+                </div>
+              </div>
+              <div
+                className="w-0 h-0 border-l-[5px] border-r-[5px] border-t-[6px] border-l-transparent border-r-transparent"
+                style={{
+                  borderTopColor: m.isBot ? 'rgba(251, 191, 36, 0.85)' : 'rgba(52, 211, 153, 0.95)',
+                }}
+              />
+            </div>
+          );
+        })}
+      {/* Sniper Crosshair Scope vs Twin-Circle Binoculars Optical Mask */}
+      {hud.zoomed && isSniperScope && (
+        <div
+          className="fixed inset-0 pointer-events-none"
+          data-testid="sniper-scope-overlay"
+        >
+          <svg
+            viewBox="0 0 1440 900"
+            preserveAspectRatio="xMidYMid slice"
+            className="w-full h-full block"
+            aria-hidden="true"
+          >
+            <defs>
+              <mask id="sniper-mask">
+                <rect width="1440" height="900" fill="white" />
+                <circle cx="720" cy="450" r="370" fill="black" />
+              </mask>
+            </defs>
+            <rect
+              width="1440"
+              height="900"
+              fill="rgba(5, 8, 12, 0.96)"
+              mask="url(#sniper-mask)"
+            />
+            <circle
+              cx="720"
+              cy="450"
+              r="370"
+              fill="none"
+              stroke="rgba(226, 232, 240, 0.35)"
+              strokeWidth="2.5"
+            />
+            {/* Mil-dot Sniper Crosshair */}
+            <g stroke="rgba(248, 250, 252, 0.8)" strokeWidth="1.4">
+              <line x1="350" y1="450" x2="1090" y2="450" />
+              <line x1="720" y1="80" x2="720" y2="820" />
+              {[490, 560, 630, 810, 880, 950].map((x) => (
+                <line key={`hx-${x}`} x1={x} y1="442" x2={x} y2="458" />
+              ))}
+              {[220, 290, 360, 540, 610, 680].map((y) => (
+                <line key={`vy-${y}`} x1="712" y1={y} x2="728" y2={y} />
+              ))}
+            </g>
+            <circle cx="720" cy="450" r="3" fill="#ef4444" />
+          </svg>
+          <div className="fixed top-16 left-1/2 -translate-x-1/2 text-xs font-mono-num tracking-widest text-amber-200/90 hud-text-stroke">
+            5.5× SNIPER OPTIC
+          </div>
+        </div>
+      )}
+
+      {hud.zoomed && !isSniperScope && (
         <div
           className="fixed inset-0 pointer-events-none"
           data-testid="binoculars-overlay"
@@ -74,7 +258,6 @@ export function GameHud({
               fill="rgba(6, 9, 14, 0.96)"
               mask="url(#bino-mask)"
             />
-            {/* Subtle optical rangefinder cross-ticks */}
             <g stroke="rgba(226, 232, 240, 0.35)" strokeWidth="1.2">
               <line x1="690" y1="450" x2="750" y2="450" />
               <line x1="720" y1="420" x2="720" y2="480" />
@@ -101,14 +284,13 @@ export function GameHud({
       )}
 
       {/* Top-Center: Match Timer + Compact Activity Compass Dots */}
-      <div className="fixed top-14 sm:top-3 left-1/2 -translate-x-1/2 flex flex-col items-center gap-0.5 sm:gap-1">
+      <div className="fixed top-12 sm:top-3 [@media(max-height:480px)]:top-2 left-1/2 -translate-x-1/2 flex flex-col items-center gap-0.5 sm:gap-1">
         <div
           className="font-mono-num text-sm sm:text-base font-bold text-white hud-text-stroke tracking-wider"
           data-testid="hud-timer"
         >
           {formatMatchTimer(hud.timeRemainingSec)}
         </div>
-        {/* Subtle compass dot bar matching top-center indicator in video */}
         <div
           className="relative w-28 sm:w-32 h-3 flex items-center justify-center"
           aria-hidden="true"
@@ -133,8 +315,8 @@ export function GameHud({
         </div>
       </div>
 
-      {/* Top-Left: Subtle Score & Cover Status Readout */}
-      <div className="fixed top-3 left-3 sm:top-4 sm:left-4 flex items-center gap-3">
+      {/* Top-Left: Score, Cover Status & Active Map Name */}
+      <div className="fixed top-3 left-3 sm:top-4 sm:left-4 [@media(max-height:480px)]:top-2 flex items-center gap-2.5 sm:gap-3">
         <div className="flex flex-col">
           <span className="text-[10px] font-semibold tracking-widest uppercase text-slate-200/80 hud-text-stroke">
             Score
@@ -153,31 +335,57 @@ export function GameHud({
           </span>
           <span
             className={`text-xs sm:text-sm font-bold leading-tight hud-text-stroke ${
-              hud.revealed
-                ? 'text-[#ff7866]'
-                : hud.inCover
-                  ? 'text-[#93c5fd]'
-                  : 'text-[#86efac]'
+              inDeathCam
+                ? 'text-[#fb7185]'
+                : inGhostMode
+                  ? 'text-[#38bdf8]'
+                  : hud.revealed
+                    ? 'text-[#ff7866]'
+                    : hud.inCover || hud.perchedOnWire
+                      ? 'text-[#93c5fd]'
+                      : 'text-[#86efac]'
             }`}
             data-testid="hud-cover"
           >
-            {hud.inCover
-              ? hud.coverPeeking
-                ? 'PEEKING'
-                : 'IN COVER'
-              : hud.revealed
-                ? 'REVEALED'
-                : hud.pecking
-                  ? 'BLENDING'
-                  : 'HIDDEN'}
+            {inDeathCam
+              ? 'DEATHCAM'
+              : inGhostMode
+                ? 'HANTU'
+                : hud.activeEmote
+                  ? hud.revealed
+                    ? `EMOTE · ${getEmoteDefinition(hud.activeEmote).label.toUpperCase()}`
+                    : `AMAN · ${getEmoteDefinition(hud.activeEmote).label.toUpperCase()}`
+                  : hud.perchedOnWire
+                    ? 'ON WIRE'
+                    : hud.onOuterBuilding
+                      ? 'OUTER ROOF'
+                      : hud.inCover
+                        ? hud.coverPeeking
+                          ? 'PEEKING'
+                          : 'IN COVER'
+                        : hud.revealed
+                          ? 'REVEALED'
+                          : hud.pecking
+                            ? 'BLENDING'
+                            : 'HIDDEN'}
           </span>
+        </div>
+        <div className="hidden md:flex items-center gap-2 pl-1">
+          <div className="h-6 w-px bg-white/25" aria-hidden="true" />
+          <div className="flex flex-col">
+            <span className="text-[10px] font-semibold tracking-widest uppercase text-slate-200/75 hud-text-stroke">
+              {hud.isMultiplayer && hud.roomCode ? `Room ${hud.roomCode}` : 'Arena'}
+            </span>
+            <span className="text-xs font-bold text-white/95 hud-text-stroke">
+              {hud.mapName}
+            </span>
+          </div>
         </div>
       </div>
 
-      {/* Top-Right: Reference-Faithful Agent Counter (8 -> 7 -> ...) + Compact Utility Icons */}
-      <div className="fixed top-3 right-3 sm:top-4 sm:right-4 flex flex-col items-end gap-2">
+      {/* Top-Right: Reference-Faithful Agent Counter + Utility Icons */}
+      <div className="fixed top-3 right-3 sm:top-4 sm:right-4 [@media(max-height:480px)]:top-2 flex flex-col items-end gap-2">
         <div className="flex items-center gap-2">
-          {/* Agent Roster Slots + Bold Remaining Count Box (matching reference video!) */}
           <div
             className="flex items-center rounded-md overflow-hidden shadow-md"
             style={{
@@ -213,8 +421,30 @@ export function GameHud({
             </div>
           </div>
 
-          {/* Utility Icon Buttons (Touch Toggle, Mute, Pause) */}
           <div className="flex items-center gap-1.5 pointer-events-auto">
+            {!inDeathCam && !inGhostMode && onToggleEmoteWheel && (
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="hud-emote-btn"
+                aria-label="Open pigeon emote wheel"
+                title="Emote Burung (F)"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onToggleEmoteWheel();
+                }}
+                className="h-8 sm:h-9 px-2.5 rounded-full flex items-center justify-center gap-1 cursor-pointer touch-round-btn text-white text-[11px] font-bold tracking-wide"
+                data-active={emoteWheelOpen}
+              >
+                <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.1">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M8.5 14.5c1 1.6 2.2 2.2 3.5 2.2s2.5-.6 3.5-2.2" strokeLinecap="round" />
+                  <circle cx="9.2" cy="10" r="1" fill="currentColor" />
+                  <circle cx="14.8" cy="10" r="1" fill="currentColor" />
+                </svg>
+                <span className="font-mono-num text-[10px] opacity-90">F</span>
+              </button>
+            )}
             <button
               type="button"
               tabIndex={-1}
@@ -276,7 +506,7 @@ export function GameHud({
           </div>
         </div>
 
-        {/* Minimal Kill Feed (matching right-side feed in reference video) */}
+        {/* Minimal Kill Feed */}
         {hud.killFeed.length > 0 && (
           <div className="flex flex-col items-end gap-1 mt-1 max-w-[240px]">
             {hud.killFeed.map((item) => (
@@ -300,20 +530,29 @@ export function GameHud({
         )}
       </div>
 
-      {/* Exact Center Crosshair & Animated Hitmarker */}
-      <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none">
-        {hud.equip === 'pistol' && !hud.zoomed ? (
-          <svg viewBox="0 0 32 32" className="w-7 h-7" aria-hidden="true">
-            <line x1="16" y1="4" x2="16" y2="11" stroke="white" strokeWidth="2" strokeLinecap="round" />
-            <line x1="16" y1="21" x2="16" y2="28" stroke="white" strokeWidth="2" strokeLinecap="round" />
-            <line x1="4" y1="16" x2="11" y2="16" stroke="white" strokeWidth="2" strokeLinecap="round" />
-            <line x1="21" y1="16" x2="28" y2="16" stroke="white" strokeWidth="2" strokeLinecap="round" />
-            <circle cx="16" cy="16" r="1.7" fill="#fbbf24" />
-          </svg>
-        ) : (
-          <div className="w-1.5 h-1.5 rounded-full bg-white/85 shadow" />
-        )}
-      </div>
+      {/* Exact Center Crosshair & Animated Hitmarker (hidden in Deathcam / Ghost Mode) */}
+      {!inDeathCam && !inGhostMode && (
+        <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none">
+          {!hud.zoomed && holdingWeapon ? (
+            hud.activeWeapon === 'bomb' ? (
+              <svg viewBox="0 0 36 36" className="w-8 h-8" aria-hidden="true">
+                <circle cx="18" cy="18" r="10" fill="none" stroke="#fbbf24" strokeWidth="1.8" strokeDasharray="4 3" />
+                <circle cx="18" cy="18" r="2" fill="#ef4444" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 32 32" className="w-7 h-7" aria-hidden="true">
+                <line x1="16" y1="4" x2="16" y2="11" stroke="white" strokeWidth="2" strokeLinecap="round" />
+                <line x1="16" y1="21" x2="16" y2="28" stroke="white" strokeWidth="2" strokeLinecap="round" />
+                <line x1="4" y1="16" x2="11" y2="16" stroke="white" strokeWidth="2" strokeLinecap="round" />
+                <line x1="21" y1="16" x2="28" y2="16" stroke="white" strokeWidth="2" strokeLinecap="round" />
+                <circle cx="16" cy="16" r="1.7" fill="#fbbf24" />
+              </svg>
+            )
+          ) : !hud.zoomed ? (
+            <div className="w-1.5 h-1.5 rounded-full bg-white/85 shadow" />
+          ) : null}
+        </div>
+      )}
 
       {hud.hitmarkerKey > 0 && (
         <div
@@ -335,23 +574,45 @@ export function GameHud({
         </div>
       )}
 
-      {/* Brief Elimination Callout ("First one out", "Three out") */}
+      {/* Brief Elimination / Status Callout */}
       {hud.calloutText && (
         <div
           key={hud.calloutKey}
-          className="fixed left-1/2 top-[34%] -translate-x-1/2 font-display text-2xl sm:text-3xl font-bold tracking-wide text-white hud-text-stroke"
+          className="fixed left-1/2 top-[30%] -translate-x-1/2 font-display text-2xl sm:text-3xl font-bold tracking-wide text-white hud-text-stroke"
         >
           {hud.calloutText}
         </div>
       )}
 
-      {/* Contextual Tactical Prompts (Wall Cover / Bread Crumb Healing) */}
-      {(hud.inCover || hud.canTakeCover || hud.nearCrumb) && (
+      {/* Contextual Tactical Prompts (Wire Perch / Outer Building / Wall Cover / Bread Crumb Healing) */}
+      {!inDeathCam &&
+        !inGhostMode &&
+        (hud.perchedOnWire || hud.onOuterBuilding || hud.inCover || hud.canTakeCover || hud.nearCrumb) && (
         <div
-          className={`fixed left-1/2 -translate-x-1/2 flex flex-wrap items-center justify-center gap-2 pointer-events-none ${
-            showTouchControls ? 'bottom-16 sm:bottom-18' : 'bottom-18'
-          }`}
+          className="fixed left-1/2 -translate-x-1/2 bottom-[68px] sm:bottom-[76px] [@media(max-height:480px)]:bottom-[56px] flex flex-wrap items-center justify-center gap-1.5 pointer-events-none max-w-[92vw]"
         >
+          {hud.perchedOnWire && (
+            <div
+              className="px-3 py-1 rounded-full text-[11px] font-semibold tracking-wide text-amber-100 hud-text-stroke"
+              style={{
+                backgroundColor: 'rgba(62, 42, 16, 0.82)',
+                border: '1px solid rgba(251, 191, 36, 0.55)',
+              }}
+            >
+              Bertengger di Kabel Listrik · Geser A/D · [Space] Terbang
+            </div>
+          )}
+          {hud.onOuterBuilding && !hud.perchedOnWire && (
+            <div
+              className="px-3 py-1 rounded-full text-[11px] font-semibold tracking-wide text-sky-100 hud-text-stroke"
+              style={{
+                backgroundColor: 'rgba(20, 42, 70, 0.8)',
+                border: '1px solid rgba(147, 197, 253, 0.45)',
+              }}
+            >
+              Atap Gedung Luar · Posisi Sniper Strategis
+            </div>
+          )}
           {hud.inCover && (
             <div
               className="px-3 py-1 rounded-full text-[11px] font-semibold tracking-wide text-sky-100 hud-text-stroke"
@@ -365,7 +626,7 @@ export function GameHud({
                 : 'Menyandar Dinding · Geser ke Tepi untuk Mengintip · [C] Keluar'}
             </div>
           )}
-          {!hud.inCover && hud.canTakeCover && (
+          {!hud.inCover && !hud.perchedOnWire && hud.canTakeCover && (
             <div
               className="px-3 py-1 rounded-full text-[11px] font-semibold tracking-wide text-white hud-text-stroke"
               style={{
@@ -390,23 +651,144 @@ export function GameHud({
         </div>
       )}
 
-      {/* Bottom-Center Compact Tactical Dock (Health + Hotbar + Ammo matching video!) */}
+      {/* ==================== DEATHCAM OVERLAY ==================== */}
+      {inDeathCam && hud.deathCam && (
+        <div
+          className="fixed inset-x-0 bottom-4 sm:bottom-6 [@media(max-height:480px)]:bottom-2.5 flex justify-center px-3 pointer-events-auto"
+          data-testid="deathcam-overlay"
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 text-white shadow-2xl"
+            style={{
+              backgroundColor: 'rgba(24, 12, 16, 0.9)',
+              border: '1.5px solid rgba(248, 113, 113, 0.72)',
+            }}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[0.2em] text-rose-400">
+                  <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+                  <span>DEATHCAM · ARAH TEMBAKAN MUSUH</span>
+                </div>
+                <div className="flex items-baseline gap-2 mt-0.5 flex-wrap">
+                  <span className="font-display text-2xl sm:text-3xl font-extrabold uppercase tracking-wide text-white leading-none">
+                    {hud.deathCam.killerName}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-rose-500/25 border border-rose-400/50 text-[11px] font-mono-num font-bold text-rose-200">
+                    {hud.deathCam.weaponLabel}
+                  </span>
+                  <span className="text-xs font-mono-num font-bold text-amber-300">
+                    Jarak {hud.deathCam.distanceMeters}m
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                data-testid="skip-deathcam-btn"
+                onClick={onSkipDeathCam}
+                className="px-3.5 py-2 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                {hud.isMultiplayer ? 'Ke Mode Hantu ▶' : 'Lewati ▶'}
+              </button>
+            </div>
+            <div className="mt-2.5 h-1.5 w-full rounded-full bg-slate-900 overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-rose-500 to-amber-400 transition-all duration-100"
+                style={{
+                  width: `${Math.max(0, Math.min(100, (hud.deathCam.remainingSec / Math.max(0.1, hud.deathCam.durationSec)) * 100))}%`,
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== GHOST BIRD SPECTATOR HUD ==================== */}
+      {inGhostMode && (
+        <div
+          className="fixed inset-x-0 bottom-3 sm:bottom-4 [@media(max-height:480px)]:bottom-2 [@media(max-height:480px)]:pl-[136px] [@media(max-height:480px)]:pr-2.5 flex justify-center [@media(max-height:480px)]:justify-end px-3 pointer-events-none"
+          data-testid="ghost-spectator-hud"
+        >
+          <div
+            className="pointer-events-auto rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3 [@media(max-height:480px)]:px-3 [@media(max-height:480px)]:py-1.5 text-white shadow-2xl flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 [@media(max-height:480px)]:gap-2 max-w-[96vw]"
+            style={{
+              backgroundColor: 'rgba(10, 26, 40, 0.88)',
+              border: '1.5px solid rgba(56, 189, 248, 0.55)',
+            }}
+          >
+            <div className="flex flex-col">
+              <div className="flex items-center gap-1.5 text-[10px] [@media(max-height:480px)]:text-[9px] font-extrabold uppercase tracking-[0.18em] text-sky-300">
+                <span className="w-2 h-2 rounded-full bg-sky-400 animate-pulse" />
+                <span>MODE HANTU BURUNG · MENUNGGU RONDE</span>
+              </div>
+              <div className="text-[11px] [@media(max-height:480px)]:text-[10px] text-slate-200 mt-0.5">
+                <span className="text-emerald-300 font-bold">★ Hijau = Pemain Asli Aktif</span>
+                {' · '}Ketinggian <span className="font-mono-num font-bold">{hud.ghostAltitudeMeters}m</span>
+                {hud.ghostFollowName ? ` · Fokus: ${hud.ghostFollowName}` : ''}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="ghost-focus-btn"
+                onClick={onCycleGhostFocus}
+                className="px-3 py-1.5 [@media(max-height:480px)]:px-2.5 [@media(max-height:480px)]:py-1 rounded-full bg-emerald-600/85 hover:bg-emerald-500 text-white text-xs [@media(max-height:480px)]:text-[11px] font-bold cursor-pointer whitespace-nowrap"
+              >
+                Fokus Pemain (Tab)
+              </button>
+              <button
+                type="button"
+                aria-label="Terbang Naik"
+                onPointerDown={() => onGhostVerticalChange?.(1)}
+                onPointerUp={() => onGhostVerticalChange?.(0)}
+                onPointerLeave={() => onGhostVerticalChange?.(0)}
+                onPointerCancel={() => onGhostVerticalChange?.(0)}
+                className="px-2.5 py-1.5 [@media(max-height:480px)]:px-2 [@media(max-height:480px)]:py-1 rounded-full bg-sky-600/75 hover:bg-sky-500 text-white text-xs [@media(max-height:480px)]:text-[11px] font-bold cursor-pointer select-none"
+              >
+                ▲ Naik
+              </button>
+              <button
+                type="button"
+                aria-label="Terbang Turun"
+                onPointerDown={() => onGhostVerticalChange?.(-1)}
+                onPointerUp={() => onGhostVerticalChange?.(0)}
+                onPointerLeave={() => onGhostVerticalChange?.(0)}
+                onPointerCancel={() => onGhostVerticalChange?.(0)}
+                className="px-2.5 py-1.5 [@media(max-height:480px)]:px-2 [@media(max-height:480px)]:py-1 rounded-full bg-slate-700/85 hover:bg-slate-600 text-white text-xs [@media(max-height:480px)]:text-[11px] font-bold cursor-pointer select-none"
+              >
+                ▼ Turun
+              </button>
+              {hud.isMultiplayer && onLeaveMultiplayer && (
+                <button
+                  type="button"
+                  onClick={onLeaveMultiplayer}
+                  className="px-3 py-1.5 [@media(max-height:480px)]:px-2.5 [@media(max-height:480px)]:py-1 rounded-full bg-rose-600/75 hover:bg-rose-500 text-white text-xs [@media(max-height:480px)]:text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                >
+                  Keluar
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bottom-Center Dock: Health/Stamina + 5-Weapon Selector Bar (hidden in Deathcam / Ghost Mode) */}
+      {!inDeathCam && !inGhostMode && (
       <div
-        className={`fixed left-1/2 -translate-x-1/2 flex items-end gap-2.5 sm:gap-3 px-2 ${
-          showTouchControls ? 'bottom-3 sm:bottom-4' : 'bottom-4'
-        }`}
+        className="fixed left-1/2 -translate-x-1/2 bottom-2.5 sm:bottom-3.5 [@media(max-height:480px)]:bottom-1.5 flex items-end gap-2 sm:gap-3 px-2 max-w-[96vw]"
+        data-testid="weapon-slot-bar"
       >
         {/* Health & Stamina Bars */}
-        <div className="flex flex-col gap-1 w-24 sm:w-32 pb-1">
+        <div className="flex flex-col gap-1 w-20 sm:w-28 [@media(max-height:480px)]:w-16 pb-1 shrink-0">
           <div
             className="relative h-2.5 rounded-sm overflow-hidden"
             style={{
-              backgroundColor: 'rgba(15, 23, 36, 0.76)',
+              backgroundColor: 'rgba(15, 23, 36, 0.78)',
               border: '1px solid rgba(255, 255, 255, 0.25)',
             }}
             aria-label={`Health ${hud.hp} of ${hud.maxHp}`}
           >
-            {/* Delayed trailing damage ghost bar */}
             <div
               className="absolute inset-y-0 left-0 bg-white/70 transition-all duration-300"
               style={{ width: `${ghostPct}%` }}
@@ -431,67 +813,80 @@ export function GameHud({
           </div>
         </div>
 
-        {/* 3 Interactive Gear Slots */}
-        <div className="flex items-center gap-1.5 pointer-events-auto">
-          {slots.map((slot) => {
-            const active = hud.equip === slot.id;
+        {/* 5 Interactive Weapon Slots: Sniper, AK-47, MP7, UZI, Bom */}
+        <div className="flex items-center gap-1 sm:gap-1.5 pointer-events-auto">
+          {WEAPON_ORDER.map((weaponId) => {
+            const spec = WEAPON_SPECS[weaponId];
+            const isSelected = hud.activeWeapon === weaponId;
+            const isDrawn = hud.equip === weaponId;
+            const ammoCount = hud.weaponAmmo[weaponId];
             return (
               <button
-                key={slot.id}
+                key={weaponId}
                 type="button"
                 tabIndex={-1}
-                aria-label={`Equip ${slot.name}`}
+                data-weapon-slot={weaponId}
+                data-active={isDrawn}
+                aria-label={`Pilih senjata ${spec.label}`}
                 onClick={(e) => {
                   e.currentTarget.blur();
-                  onSelectEquip(slot.id);
+                  onSelectEquip(weaponId);
                 }}
-                className={`relative w-10 h-10 sm:w-11 sm:h-11 rounded-md flex flex-col items-center justify-center cursor-pointer transition-transform ${
-                  active ? 'scale-105' : 'opacity-80 hover:opacity-100'
+                className={`relative w-[50px] h-[44px] sm:w-[62px] sm:h-[48px] [@media(max-height:480px)]:w-[46px] [@media(max-height:480px)]:h-[38px] rounded-lg flex flex-col items-center justify-center cursor-pointer transition-all ${
+                  isDrawn
+                    ? 'scale-105'
+                    : isSelected
+                      ? 'opacity-95'
+                      : 'opacity-80 hover:opacity-100'
                 }`}
                 style={{
-                  backgroundColor: active
-                    ? 'rgba(56, 102, 168, 0.78)'
-                    : 'rgba(18, 26, 38, 0.72)',
-                  border: active
-                    ? '1.5px solid rgba(255, 255, 255, 0.92)'
-                    : '1px solid rgba(255, 255, 255, 0.24)',
+                  backgroundColor: isDrawn
+                    ? weaponId === 'bomb'
+                      ? 'rgba(196, 68, 46, 0.88)'
+                      : 'rgba(52, 102, 174, 0.88)'
+                    : isSelected
+                      ? 'rgba(34, 52, 78, 0.82)'
+                      : 'rgba(16, 24, 38, 0.76)',
+                  border: isDrawn
+                    ? '1.5px solid rgba(255, 255, 255, 0.95)'
+                    : isSelected
+                      ? '1px solid rgba(147, 197, 253, 0.65)'
+                      : '1px solid rgba(255, 255, 255, 0.22)',
+                  boxShadow: isDrawn
+                    ? '0 4px 14px rgba(15, 23, 42, 0.55)'
+                    : 'none',
                 }}
               >
-                <span className="absolute top-0.5 left-1 text-[9px] font-mono-num text-slate-200/80">
-                  {slot.keyLabel}
+                <span className="absolute top-0.5 left-1 text-[8px] font-mono-num text-slate-200/80 leading-none">
+                  {spec.keyLabel}
                 </span>
-                {slot.id === 'disguise' && (
-                  <svg viewBox="0 0 24 24" className="w-5 h-5 text-white" fill="currentColor">
-                    <path d="M16 4c1.5 0 2.6 1 2.9 2.3L21 7.2l-1.9 1.1c-.4 2.1-1.9 4-4.1 5.1l1.5 5.1h-2.1l-1.2-3.8c-1.8.4-3.7.2-5.4-.7L4 16l1.7-3.4C4.7 11.4 4.2 9.9 4.5 8.3 5 5.8 7.5 4.5 10 5.5c1.5.6 2.6 1.7 3.3 3 .2-2.5 1.1-4.5 2.7-4.5z" />
-                  </svg>
-                )}
-                {slot.id === 'pistol' && (
-                  <svg viewBox="0 0 24 24" className="w-5 h-5 text-white" fill="currentColor">
-                    <path d="M3 8h15v3.5h-4.5l-.8 2.5H9.8l-1.4 5H5.2l1.6-6.2H3V8zm16 1h2v1.8h-2V9z" />
-                  </svg>
-                )}
-                {slot.id === 'binoculars' && (
-                  <svg viewBox="0 0 24 24" className="w-5 h-5 text-white" fill="none" stroke="currentColor" strokeWidth="2">
-                    <circle cx="7.5" cy="14" r="3.5" />
-                    <circle cx="16.5" cy="14" r="3.5" />
-                    <path d="M9 10.5L10.5 6h3L15 10.5" />
-                  </svg>
-                )}
+                <span className="absolute top-0.5 right-1 text-[8px] font-mono-num font-bold text-amber-200/95 leading-none">
+                  {ammoCount}
+                </span>
+                <div className="mt-1">
+                  <WeaponIcon weapon={weaponId} />
+                </div>
+                <span className="text-[8px] sm:text-[9px] font-bold tracking-wider uppercase text-white/95 leading-none mt-0.5">
+                  {spec.shortLabel}
+                </span>
               </button>
             );
           })}
         </div>
 
-        {/* Bold Ammo Counter (matching the crisp white "6" in reference video!) */}
+        {/* Bold Active Weapon Ammo Readout */}
         <div
-          className="flex flex-col items-start min-w-[44px] pb-0.5"
+          className="flex flex-col items-start min-w-[46px] pb-0.5 shrink-0"
           data-testid="hud-ammo"
         >
-          <div className="flex items-baseline gap-1">
-            <span className="font-display font-extrabold text-3xl sm:text-4xl leading-none text-white hud-text-stroke tabular-nums">
+          <span className="text-[9px] font-bold tracking-widest uppercase text-sky-200/90 hud-text-stroke leading-none">
+            {activeSpec.shortLabel}
+          </span>
+          <div className="flex items-baseline gap-0.5">
+            <span className="font-display font-extrabold text-2xl sm:text-3xl leading-none text-white hud-text-stroke tabular-nums">
               {hud.ammo}
             </span>
-            <span className="font-mono-num text-[11px] text-slate-200/80 hud-text-stroke">
+            <span className="font-mono-num text-[10px] text-slate-200/80 hud-text-stroke">
               /{hud.maxAmmo}
             </span>
           </div>
@@ -505,6 +900,7 @@ export function GameHud({
           )}
         </div>
       </div>
+      )}
     </div>
   );
 }

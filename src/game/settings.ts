@@ -13,11 +13,11 @@ export type HudControlId =
   | 'weapon';
 
 export interface HudButtonTransform {
-  /** Horizontal offset in px relative to default anchored position */
-  dx: number;
-  /** Vertical offset in px relative to default anchored position */
-  dy: number;
-  /** Per-control scale multiplier (0.7 .. 1.4) */
+  /** Normalized horizontal viewport center (0.04 .. 0.96) — freely draggable anywhere on screen */
+  xPct: number;
+  /** Normalized vertical viewport center (0.07 .. 0.93) — freely draggable anywhere on screen */
+  yPct: number;
+  /** Per-control scale multiplier (0.65 .. 1.45) */
   scale: number;
   /** Per-control opacity multiplier (0.25 .. 1.0) */
   opacity: number;
@@ -27,7 +27,7 @@ export interface GameSettings {
   // Graphics
   graphicsQuality: GraphicsQuality;
   shadowsEnabled: boolean;
-  resolutionScale: number; // 0.7 .. 1.25
+  resolutionScale: number; // 0.65 .. 1.25
 
   // Audio
   muted: boolean;
@@ -36,7 +36,7 @@ export interface GameSettings {
   ambientVolume: number; // 0 .. 1
 
   // Camera & POV
-  fovDegrees: number; // 50 .. 90
+  fovDegrees: number; // 48 .. 92
   povMode: CameraPovMode;
   aimSensitivity: number; // 0.4 .. 2.0
 
@@ -61,26 +61,30 @@ export const ALL_HUD_CONTROL_IDS: HudControlId[] = [
 export const HUD_CONTROL_LABELS: Record<HudControlId, string> = {
   joystick: 'Joystick',
   fire: 'Fire',
-  flap: 'Flap',
-  zoom: 'Zoom',
-  blend: 'Peck / Blend',
+  flap: 'Flap / Terbang',
+  zoom: 'Zoom / Scope',
+  blend: 'Peck / +HP',
   roll: 'Dodge Roll',
   cover: 'Wall Cover',
   reload: 'Reload',
-  weapon: 'Weapon Swap',
+  weapon: 'Holster / Swap',
 };
 
+/**
+ * Ergonomic landscape-first default screen coordinates (as viewport percentage).
+ * Every control can be freely dragged anywhere across [0.04..0.96, 0.07..0.93].
+ */
 export function createDefaultHudTransforms(): Record<HudControlId, HudButtonTransform> {
   return {
-    joystick: { dx: 0, dy: 0, scale: 1, opacity: 1 },
-    fire: { dx: 0, dy: 0, scale: 1, opacity: 1 },
-    flap: { dx: 0, dy: 0, scale: 1, opacity: 1 },
-    zoom: { dx: 0, dy: 0, scale: 1, opacity: 1 },
-    blend: { dx: 0, dy: 0, scale: 1, opacity: 1 },
-    roll: { dx: 0, dy: 0, scale: 1, opacity: 1 },
-    cover: { dx: 0, dy: 0, scale: 1, opacity: 1 },
-    reload: { dx: 0, dy: 0, scale: 1, opacity: 1 },
-    weapon: { dx: 0, dy: 0, scale: 1, opacity: 1 },
+    joystick: { xPct: 0.11, yPct: 0.77, scale: 1, opacity: 1 },
+    fire: { xPct: 0.92, yPct: 0.80, scale: 1, opacity: 1 },
+    flap: { xPct: 0.92, yPct: 0.56, scale: 1, opacity: 1 },
+    zoom: { xPct: 0.83, yPct: 0.63, scale: 1, opacity: 1 },
+    blend: { xPct: 0.82, yPct: 0.84, scale: 1, opacity: 1 },
+    roll: { xPct: 0.74, yPct: 0.84, scale: 1, opacity: 1 },
+    cover: { xPct: 0.74, yPct: 0.65, scale: 1, opacity: 1 },
+    reload: { xPct: 0.84, yPct: 0.45, scale: 1, opacity: 1 },
+    weapon: { xPct: 0.76, yPct: 0.48, scale: 1, opacity: 1 },
   };
 }
 
@@ -124,11 +128,12 @@ export function sanitizeSettings(raw: Partial<GameSettings> | null | undefined):
   const transforms = createDefaultHudTransforms();
   if (raw.hudTransforms && typeof raw.hudTransforms === 'object') {
     for (const id of ALL_HUD_CONTROL_IDS) {
-      const t = raw.hudTransforms[id];
+      const t = raw.hudTransforms[id] as Partial<HudButtonTransform> | undefined;
       if (t && typeof t === 'object') {
+        const base = transforms[id];
         transforms[id] = {
-          dx: clamp(Number(t.dx ?? 0), -260, 260),
-          dy: clamp(Number(t.dy ?? 0), -260, 260),
+          xPct: clamp(Number(t.xPct ?? base.xPct), 0.04, 0.96),
+          yPct: clamp(Number(t.yPct ?? base.yPct), 0.07, 0.93),
           scale: clamp(Number(t.scale ?? 1), 0.65, 1.45),
           opacity: clamp(Number(t.opacity ?? 1), 0.25, 1.0),
         };
@@ -167,7 +172,7 @@ export function sanitizeSettings(raw: Partial<GameSettings> | null | undefined):
   };
 }
 
-const SETTINGS_STORAGE_KEY = 'pigeon_agents_settings_v2';
+const SETTINGS_STORAGE_KEY = 'pigeon_agents_settings_v3';
 
 export function loadSettings(): GameSettings {
   try {

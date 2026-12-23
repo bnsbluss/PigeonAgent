@@ -1,9 +1,5 @@
-import type { DifficultyMode } from '../game/types';
-
 interface TitleOverlayProps {
-  difficulty: DifficultyMode;
   bestScore: number;
-  onSelectDifficulty: (mode: DifficultyMode) => void;
   onStart: () => void;
   onOpenMultiplayer: () => void;
   onOpenSettings: () => void;
@@ -12,9 +8,7 @@ interface TitleOverlayProps {
 }
 
 export function TitleOverlay({
-  difficulty,
   bestScore,
-  onSelectDifficulty,
   onStart,
   onOpenMultiplayer,
   onOpenSettings,
@@ -47,7 +41,7 @@ export function TitleOverlay({
       {/* Main Left-Third Title Lockup & 5-Item Main Menu */}
       <div className="px-6 sm:px-10 md:px-14 [@media(max-height:480px)]:px-8 max-w-md pointer-events-auto">
         {/* Bespoke inline SVG Title Crest & Stencil Lockup */}
-        <div className="mb-3.5 [@media(max-height:480px)]:mb-2">
+        <div className="mb-5 [@media(max-height:480px)]:mb-2.5">
           <svg
             viewBox="0 0 420 122"
             className="w-full max-w-[340px] sm:max-w-[370px] [@media(max-height:480px)]:max-w-[235px] h-auto overflow-visible"
@@ -126,35 +120,6 @@ export function TitleOverlay({
           </svg>
         </div>
 
-        {/* Difficulty Segmented Selector */}
-        <div
-          className="inline-flex items-center gap-1 p-1 rounded-full mb-4 [@media(max-height:480px)]:mb-2"
-          style={{
-            backgroundColor: 'rgba(15, 23, 36, 0.68)',
-            border: '1px solid rgba(255, 255, 255, 0.22)',
-          }}
-          role="group"
-          aria-label="Difficulty"
-        >
-          {(['standard', 'veteran'] as const).map((mode) => {
-            const active = difficulty === mode;
-            return (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => onSelectDifficulty(mode)}
-                className={`px-4 py-1 [@media(max-height:480px)]:py-0.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-white text-slate-900'
-                    : 'text-slate-200 hover:text-white'
-                }`}
-              >
-                {mode === 'standard' ? 'Standard' : 'Veteran'}
-              </button>
-            );
-          })}
-        </div>
-
         {/* 5-Button Main Menu Stack: New Game, Multiplayer, Setting, Help, Exit */}
         <nav className="flex flex-col gap-2 [@media(max-height:480px)]:gap-1.5 w-full max-w-[270px] [@media(max-height:480px)]:max-w-[240px]" aria-label="Main Menu">
           <button
@@ -177,6 +142,7 @@ export function TitleOverlay({
 
           <button
             type="button"
+            data-testid="btn-multiplayer"
             onClick={onOpenMultiplayer}
             className="w-full px-5 py-2.5 [@media(max-height:480px)]:py-1.5 rounded-full text-white font-display text-xl [@media(max-height:480px)]:text-base tracking-wider font-bold uppercase cursor-pointer transition-colors text-left flex items-center justify-between hover:bg-white/15"
             style={{
@@ -185,8 +151,9 @@ export function TitleOverlay({
             }}
           >
             <span>Multiplayer</span>
-            <span className="text-[10px] font-sans font-semibold tracking-wider px-2 py-0.5 rounded-full bg-sky-400/20 text-sky-200 border border-sky-300/30">
-              SOON
+            <span className="inline-flex items-center gap-1 text-[10px] font-sans font-bold tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              ONLINE
             </span>
           </button>
 
@@ -245,7 +212,7 @@ export function TitleOverlay({
       {/* Single flat control-hint line in bottom safe margin */}
       <div className="px-6 pb-4 sm:px-10 sm:pb-5 [@media(max-height:480px)]:pb-2">
         <p className="text-[11px] sm:text-[13px] [@media(max-height:480px)]:text-[10px] text-slate-100/85 hud-text-stroke tracking-wide">
-          WASD Move · C Wall Cover · V / Ctrl Dodge Roll · E Eat Bread / Peck · RMB Binoculars · LMB Shoot · Space Flap · R Reload
+          WASD Move · 1-5 Sniper/AK-47/MP7/UZI/Bom · F Emote Burung · Space Terbang · C Cover · V Roll · E Makan Roti · RMB Scope
         </p>
       </div>
     </div>

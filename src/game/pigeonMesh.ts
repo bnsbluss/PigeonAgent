@@ -7,7 +7,14 @@ import {
   TransformNode,
   Vector3,
 } from '@babylonjs/core';
-import type { AgentArchetype } from './types';
+import type { PigeonEmoteId } from './emotes';
+import {
+  createPigeonNeckIridescentTexture,
+  createPigeonPlumageBumpTexture,
+  createPigeonPlumageTexture,
+  createPigeonWingFeatherTexture,
+} from './textures';
+import type { AgentArchetype, WeaponId } from './types';
 
 export interface PigeonMaterialBank {
   bodyDefault: StandardMaterial;
@@ -31,6 +38,9 @@ export interface PigeonMaterialBank {
   glintRed: StandardMaterial;
   hitFlash: StandardMaterial;
   shadowMat: StandardMaterial;
+  ghostBodyMat: StandardMaterial;
+  ghostBeaconHuman: StandardMaterial;
+  ghostBeaconBot: StandardMaterial;
 }
 
 export interface PigeonRig {
@@ -45,12 +55,18 @@ export interface PigeonRig {
   leftLegPivot: TransformNode;
   rightLegPivot: TransformNode;
   gunNode: TransformNode;
+  weaponMeshes: Partial<Record<WeaponId, Mesh>>;
   muzzleFlashMesh: Mesh;
   glintMesh: Mesh;
   shadowDisc: Mesh;
   bodyMesh: Mesh;
   originalBodyMat: StandardMaterial;
   allMeshes: Mesh[];
+  originalMaterials: Map<
+    Mesh,
+    import('@babylonjs/core').Nullable<import('@babylonjs/core').Material>
+  >;
+  isGhostStyle: boolean;
   dispose: () => void;
 }
 
@@ -58,6 +74,35 @@ export function createPigeonMaterialBank(
   scene: Scene,
   shadowTexture: import('@babylonjs/core').DynamicTexture,
 ): PigeonMaterialBank {
+  const plumageBump = createPigeonPlumageBumpTexture(scene);
+  plumageBump.uScale = 2;
+  plumageBump.vScale = 2;
+  plumageBump.level = 0.22;
+
+  const mkPlumage = (
+    name: string,
+    tex: import('@babylonjs/core').DynamicTexture,
+    specHex: string,
+    specPower: number,
+    uScale: number = 2,
+    vScale: number = 2,
+    emissiveHex?: string,
+  ): StandardMaterial => {
+    tex.uScale = uScale;
+    tex.vScale = vScale;
+    const mat = new StandardMaterial(name, scene);
+    mat.diffuseTexture = tex;
+    mat.bumpTexture = plumageBump;
+    mat.diffuseColor = Color3.White();
+    mat.specularColor = Color3.FromHexString(specHex);
+    mat.specularPower = specPower;
+    if (emissiveHex) {
+      mat.emissiveColor = Color3.FromHexString(emissiveHex);
+    }
+    mat.freeze();
+    return mat;
+  };
+
   const mk = (
     name: string,
     hex: string,
@@ -75,6 +120,41 @@ export function createPigeonMaterialBank(
     mat.freeze();
     return mat;
   };
+
+  const bodyTex0 = createPigeonPlumageTexture(scene, 'pigeonPlumageTex0', {
+    base: '#b4bec9',
+    highlight: '#dde4ec',
+    shadow: '#93a0ae',
+    edgeTip: '#ced7e0',
+  });
+  const bodyTex1 = createPigeonPlumageTexture(scene, 'pigeonPlumageTex1', {
+    base: '#8d9aa9',
+    highlight: '#bcc6d2',
+    shadow: '#6e7c8c',
+    edgeTip: '#a7b4c2',
+  });
+  const bodyTex2 = createPigeonPlumageTexture(scene, 'pigeonPlumageTex2', {
+    base: '#b3bcc6',
+    highlight: '#e3e8ee',
+    shadow: '#8b97a6',
+    edgeTip: '#d0d7e0',
+  });
+  const breastTex = createPigeonPlumageTexture(scene, 'pigeonBreastTex', {
+    base: '#bcc5cf',
+    highlight: '#e4eaf0',
+    shadow: '#95a2b0',
+    edgeTip: '#d6dee7',
+  });
+  const headTex = createPigeonPlumageTexture(scene, 'pigeonHeadTex', {
+    base: '#687687',
+    highlight: '#8b99aa',
+    shadow: '#4a5665',
+    edgeTip: '#7a8899',
+  });
+  const neckIridTex = createPigeonNeckIridescentTexture(scene, 'pigeonNeckIridTex', false);
+  const neckStalkTex = createPigeonNeckIridescentTexture(scene, 'pigeonNeckStalkTex', true);
+  const wingCovertTex = createPigeonWingFeatherTexture(scene, 'pigeonWingCovertTex', false);
+  const wingPrimaryTex = createPigeonWingFeatherTexture(scene, 'pigeonWingPrimaryTex', true);
 
   const muzzleFlash = new StandardMaterial('pigeonMuzzleFlash', scene);
   muzzleFlash.diffuseColor = Color3.FromHexString('#ffd466');
@@ -103,35 +183,61 @@ export function createPigeonMaterialBank(
   shadowMat.needDepthPrePass = false;
   shadowMat.freeze();
 
+  const ghostBodyMat = new StandardMaterial('pigeonGhostSpectral', scene);
+  ghostBodyMat.diffuseColor = Color3.FromHexString('#bae6fd');
+  ghostBodyMat.emissiveColor = Color3.FromHexString('#38bdf8');
+  ghostBodyMat.specularColor = Color3.FromHexString('#e0f2fe');
+  ghostBodyMat.alpha = 0.44;
+  ghostBodyMat.backFaceCulling = false;
+  ghostBodyMat.disableLighting = true;
+  ghostBodyMat.freeze();
+
+  const ghostBeaconHuman = new StandardMaterial('ghostBeaconHuman', scene);
+  ghostBeaconHuman.diffuseColor = Color3.FromHexString('#34d399');
+  ghostBeaconHuman.emissiveColor = Color3.FromHexString('#10b981');
+  ghostBeaconHuman.alpha = 0.88;
+  ghostBeaconHuman.disableLighting = true;
+  ghostBeaconHuman.freeze();
+
+  const ghostBeaconBot = new StandardMaterial('ghostBeaconBot', scene);
+  ghostBeaconBot.diffuseColor = Color3.FromHexString('#fbbf24');
+  ghostBeaconBot.emissiveColor = Color3.FromHexString('#f59e0b');
+  ghostBeaconBot.alpha = 0.82;
+  ghostBeaconBot.disableLighting = true;
+  ghostBeaconBot.freeze();
+
   return {
-    bodyDefault: mk('pigeonBody0', '#8191a2', '#38414d', 36),
-    bodyVariantA: mk('pigeonBody1', '#728294', '#343d48', 36),
-    bodyVariantB: mk('pigeonBody2', '#8e9ba9', '#3d4652', 36),
-    breastLight: mk('pigeonBreast', '#9aa7b5', '#343c47', 28),
-    neckIridescent: mk('pigeonNeckIrid', '#3e625d', '#688c7b', 48, '#0c1c18'),
-    neckStalker: mk('pigeonNeckStalk', '#414961', '#5c6684', 48, '#0d111e'),
-    wingCovert: mk('pigeonWingCovert', '#697888', '#333b46', 32),
-    wingPrimary: mk('pigeonWingPrimary', '#475361', '#272f38', 28),
-    wingBarDark: mk('pigeonWingBar', '#252b34', '#1a1f26', 24),
-    headDark: mk('pigeonHead', '#536273', '#2e3742', 36),
-    beakDark: mk('pigeonBeak', '#292e36', '#565d6a', 64),
-    cereWhite: mk('pigeonCere', '#e2e6eb', '#454a52', 32),
+    bodyDefault: mkPlumage('pigeonBody0', bodyTex0, '#2a313a', 18, 2, 2),
+    bodyVariantA: mkPlumage('pigeonBody1', bodyTex1, '#262d36', 18, 2, 2),
+    bodyVariantB: mkPlumage('pigeonBody2', bodyTex2, '#2f3740', 16, 2, 2),
+    breastLight: mkPlumage('pigeonBreast', breastTex, '#283039', 14, 1.5, 1.5),
+    neckIridescent: mkPlumage('pigeonNeckIrid', neckIridTex, '#5fa895', 52, 2, 1, '#0b1e1a'),
+    neckStalker: mkPlumage('pigeonNeckStalk', neckStalkTex, '#6478a6', 52, 2, 1, '#0d1221'),
+    wingCovert: mkPlumage('pigeonWingCovert', wingCovertTex, '#28303b', 20, 1, 1),
+    wingPrimary: mkPlumage('pigeonWingPrimary', wingPrimaryTex, '#232a33', 22, 1, 1),
+    wingBarDark: mk('pigeonWingBar', '#272e38', '#1a1f26', 20),
+    headDark: mkPlumage('pigeonHead', headTex, '#2b3440', 22, 1.4, 1.4),
+    beakDark: mk('pigeonBeak', '#282d35', '#5a6270', 64),
+    cereWhite: mk('pigeonCere', '#e8ecf0', '#484f59', 26),
     eyeIris: mk('pigeonEyeIris', '#f59e26', '#ffffff', 96, '#5c3300'),
     eyePupil: mk('pigeonEyePupil', '#111317', '#88909c', 128),
-    feetCoral: mk('pigeonFeet', '#d85a45', '#4c221b', 30),
+    feetCoral: mk('pigeonFeet', '#dc5d48', '#4c221b', 26),
     gunMetal: mk('pigeonGunMetal', '#2b313a', '#7c8798', 64),
     gunWood: mk('pigeonGunWood', '#754a30', '#2d1c11', 24),
     muzzleFlash,
     glintRed,
     hitFlash,
     shadowMat,
+    ghostBodyMat,
+    ghostBeaconHuman,
+    ghostBeaconBot,
   };
 }
 
 /**
  * Helper to merge static sibling sub-meshes attached to the same articulated joint.
- * Reduces per-bird draw calls by ~68% for smooth 60fps on low-to-mid Android GPUs
- * while preserving exact multi-material smooth geometry.
+ * Keeps draw calls ultra-low for smooth 60fps on low-to-mid Android GPUs
+ * while preserving rich multi-material feathered plumage geometry.
  */
 function mergeJointParts(
   parts: Mesh[],
@@ -139,7 +245,6 @@ function mergeJointParts(
   name: string,
   allMeshes: Mesh[],
 ): Mesh {
-  // Bake each part's local transform before merging cleanly in joint-local space
   for (const p of parts) {
     p.parent = null;
     p.computeWorldMatrix(true);
@@ -152,7 +257,6 @@ function mergeJointParts(
     allMeshes.push(merged);
     return merged;
   }
-  // Fallback if merge returns null
   for (const p of parts) {
     p.parent = parent;
     p.isPickable = false;
@@ -162,9 +266,9 @@ function mergeJointParts(
 }
 
 /**
- * Constructs a smooth, organic, anatomically refined Rock Pigeon rig
- * with multi-segment layered wings (shoulder covert + fanned primaries),
- * merged joint sub-meshes for high mobile FPS, fanned tail, and 3-toe feet.
+ * Constructs a lifelike, smoothly contoured Rock Pigeon rig with textured
+ * overlapping plumage, iridescent neck collar, curved multi-layered feathered wings,
+ * fanned tail rectrices, feathered thigh cuffs, and 3-toe coral feet.
  */
 export function createPigeonRig(
   scene: Scene,
@@ -172,6 +276,7 @@ export function createPigeonRig(
   id: string,
   options: {
     isPlayer?: boolean;
+    isRemotePlayer?: boolean;
     archetype?: AgentArchetype;
     colorVariant?: number;
     mobileOptimized?: boolean;
@@ -180,15 +285,15 @@ export function createPigeonRig(
   const root = new TransformNode(`pigeon_${id}`, scene);
   const allMeshes: Mesh[] = [];
 
-  // Adaptive smooth subdivisions: player stays extra silky, NPCs stay lean for low-mid Android
-  const hiSeg = options.isPlayer ? 12 : options.mobileOptimized ? 8 : 10;
-  const midSeg = options.isPlayer ? 10 : options.mobileOptimized ? 7 : 8;
-  const lowSeg = options.isPlayer ? 8 : 6;
+  // Smooth high-tessellation organic curves (no blocky facets!)
+  const hiSeg = options.isPlayer ? 18 : options.mobileOptimized ? 10 : 14;
+  const midSeg = options.isPlayer ? 14 : options.mobileOptimized ? 8 : 11;
+  const lowSeg = options.isPlayer ? 10 : 7;
 
   // Soft contact shadow disc grounded cleanly above rooftop concrete
   const shadowDisc = MeshBuilder.CreateGround(
     `pigeon_shadow_${id}`,
-    { width: 0.94, height: 0.94, subdivisions: 1 },
+    { width: 0.96, height: 0.96, subdivisions: 1 },
     scene,
   );
   shadowDisc.position.y = 0.018;
@@ -196,7 +301,7 @@ export function createPigeonRig(
   shadowDisc.isPickable = false;
   shadowDisc.parent = root;
 
-  // Body pivot sits above legs for waddling, leaning against cover, and barrel rolling
+  // Body pivot sits above legs for waddling, emotes, cover leaning, and dodge rolls
   const bodyPivot = new TransformNode(`pigeon_bodyPivot_${id}`, scene);
   bodyPivot.parent = root;
   bodyPivot.position.set(0, 0.44, 0);
@@ -210,55 +315,86 @@ export function createPigeonRig(
         ? bank.bodyVariantB
         : bank.bodyDefault;
 
-  // 1. Smooth pear-shaped organic torso (kept separate for instant hitFlash swap)
+  // 1. Smooth pear-shaped contoured organic torso (kept separate for instant hitFlash swap)
   const bodyMesh = MeshBuilder.CreateSphere(
     `pigeon_torso_${id}`,
-    { diameter: 0.56, segments: hiSeg },
+    { diameter: 0.58, segments: hiSeg },
     scene,
   );
-  bodyMesh.scaling.set(0.86, 0.94, 1.38);
+  bodyMesh.scaling.set(0.88, 0.94, 1.38);
   bodyMesh.rotation.x = -0.22;
   bodyMesh.material = originalBodyMat;
   bodyMesh.isPickable = false;
   bodyMesh.parent = bodyPivot;
   allMeshes.push(bodyMesh);
 
-  // Merge breast + rump + iridescent neck into 1 smooth multi-material body accent mesh
+  // Plush downy breast + smooth tapered rump + seamless iridescent neck collar + thigh cuffs
+  const bodyAccentParts: Mesh[] = [];
+
   const breastMesh = MeshBuilder.CreateSphere(
     `pigeon_breast_${id}`,
-    { diameter: 0.42, segments: midSeg },
+    { diameter: 0.46, segments: midSeg },
     scene,
   );
-  breastMesh.scaling.set(0.92, 0.98, 0.95);
-  breastMesh.position.set(0, 0.05, 0.21);
+  breastMesh.scaling.set(0.94, 0.98, 0.96);
+  breastMesh.position.set(0, 0.055, 0.21);
   breastMesh.material = bank.breastLight;
+  bodyAccentParts.push(breastMesh);
 
-  const rumpMesh = MeshBuilder.CreateCylinder(
+  const rumpMesh = MeshBuilder.CreateSphere(
     `pigeon_rump_${id}`,
-    { diameterTop: 0.34, diameterBottom: 0.16, height: 0.3, tessellation: midSeg },
+    { diameter: 0.36, segments: midSeg },
     scene,
   );
-  rumpMesh.rotation.x = Math.PI * 0.5 - 0.34;
-  rumpMesh.position.set(0, -0.07, -0.34);
+  rumpMesh.scaling.set(0.84, 0.72, 1.34);
+  rumpMesh.rotation.x = -0.28;
+  rumpMesh.position.set(0, -0.055, -0.32);
   rumpMesh.material = originalBodyMat;
+  bodyAccentParts.push(rumpMesh);
 
+  // Smoothly sculpted organic neck blending seamlessly between chest and head
   const neckMat =
     options.archetype === 'stalker' ? bank.neckStalker : bank.neckIridescent;
-  const neckMesh = MeshBuilder.CreateCylinder(
+  const neckLower = MeshBuilder.CreateSphere(
+    `pigeon_neckLower_${id}`,
+    { diameter: 0.38, segments: hiSeg },
+    scene,
+  );
+  neckLower.scaling.set(0.86, 0.82, 0.92);
+  neckLower.position.set(0, 0.17, 0.22);
+  neckLower.rotation.x = 0.14;
+  neckLower.material = neckMat;
+  bodyAccentParts.push(neckLower);
+
+  const neckUpper = MeshBuilder.CreateCylinder(
     `pigeon_neck_${id}`,
     {
-      diameterTop: 0.24,
-      diameterBottom: 0.36,
-      height: 0.25,
+      diameterTop: 0.23,
+      diameterBottom: 0.34,
+      height: 0.22,
       tessellation: hiSeg,
     },
     scene,
   );
-  neckMesh.position.set(0, 0.22, 0.21);
-  neckMesh.rotation.x = 0.16;
-  neckMesh.material = neckMat;
+  neckUpper.position.set(0, 0.25, 0.22);
+  neckUpper.rotation.x = 0.16;
+  neckUpper.material = neckMat;
+  bodyAccentParts.push(neckUpper);
 
-  mergeJointParts([breastMesh, rumpMesh, neckMesh], bodyPivot, `pigeon_bodyAccents_${id}`, allMeshes);
+  // Feathered upper thigh cuffs so legs emerge naturally from body plumage
+  for (const side of [-1, 1]) {
+    const thigh = MeshBuilder.CreateSphere(
+      `pigeon_thigh_${side}_${id}`,
+      { diameter: 0.14, segments: lowSeg },
+      scene,
+    );
+    thigh.scaling.set(0.85, 1.15, 0.95);
+    thigh.position.set(side * 0.105, -0.17, 0.02);
+    thigh.material = bank.breastLight;
+    bodyAccentParts.push(thigh);
+  }
+
+  mergeJointParts(bodyAccentParts, bodyPivot, `pigeon_bodyAccents_${id}`, allMeshes);
 
   // 2. Smooth Articulated Head Pivot (merged into 1 draw call!)
   const headPivot = new TransformNode(`pigeon_headPivot_${id}`, scene);
@@ -268,30 +404,41 @@ export function createPigeonRig(
   const headParts: Mesh[] = [];
   const headMesh = MeshBuilder.CreateSphere(
     `pigeon_head_${id}`,
-    { diameter: 0.27, segments: hiSeg },
+    { diameter: 0.275, segments: hiSeg },
     scene,
   );
-  headMesh.scaling.set(0.92, 0.96, 1.12);
+  headMesh.scaling.set(0.92, 0.96, 1.14);
   headMesh.material = bank.headDark;
   headParts.push(headMesh);
 
-  const cereMesh = MeshBuilder.CreateSphere(
-    `pigeon_cere_${id}`,
-    { diameter: 0.08, segments: lowSeg },
+  // Soft crown/nape feather transition
+  const napeMesh = MeshBuilder.CreateSphere(
+    `pigeon_nape_${id}`,
+    { diameter: 0.22, segments: midSeg },
     scene,
   );
-  cereMesh.scaling.set(1.05, 0.72, 0.85);
-  cereMesh.position.set(0, 0.015, 0.145);
+  napeMesh.scaling.set(0.92, 0.95, 1.05);
+  napeMesh.position.set(0, -0.055, -0.045);
+  napeMesh.material = neckMat;
+  headParts.push(napeMesh);
+
+  const cereMesh = MeshBuilder.CreateSphere(
+    `pigeon_cere_${id}`,
+    { diameter: 0.082, segments: lowSeg },
+    scene,
+  );
+  cereMesh.scaling.set(1.05, 0.72, 0.88);
+  cereMesh.position.set(0, 0.014, 0.148);
   cereMesh.material = bank.cereWhite;
   headParts.push(cereMesh);
 
   const beakMesh = MeshBuilder.CreateCylinder(
     `pigeon_beak_${id}`,
-    { diameterTop: 0.014, diameterBottom: 0.068, height: 0.165, tessellation: lowSeg },
+    { diameterTop: 0.012, diameterBottom: 0.066, height: 0.168, tessellation: lowSeg },
     scene,
   );
   beakMesh.rotation.x = Math.PI * 0.5 + 0.18;
-  beakMesh.position.set(0, -0.02, 0.215);
+  beakMesh.position.set(0, -0.02, 0.218);
   beakMesh.material = bank.beakDark;
   headParts.push(beakMesh);
 
@@ -301,22 +448,22 @@ export function createPigeonRig(
       { diameter: 0.052, segments: lowSeg },
       scene,
     );
-    iris.position.set(side * 0.112, 0.032, 0.055);
+    iris.position.set(side * 0.114, 0.032, 0.055);
     iris.material = bank.eyeIris;
     headParts.push(iris);
 
     const pupil = MeshBuilder.CreateSphere(
       `pigeon_pupil_${side > 0 ? 'r' : 'l'}_${id}`,
-      { diameter: 0.028, segments: 6 },
+      { diameter: 0.028, segments: 8 },
       scene,
     );
-    pupil.position.set(side * 0.132, 0.032, 0.062);
+    pupil.position.set(side * 0.134, 0.032, 0.062);
     pupil.material = bank.eyePupil;
     headParts.push(pupil);
   }
   mergeJointParts(headParts, headPivot, `pigeon_headMerged_${id}`, allMeshes);
 
-  // 3. Realistic Multi-Segment Layered Wings (merged per shoulder & outer joint!)
+  // 3. Realistic Multi-Segment Sculpted Feathered Wings (merged per shoulder & outer joint!)
   const buildLayeredWing = (
     side: -1 | 1,
   ): { shoulder: TransformNode; outer: TransformNode } => {
@@ -325,47 +472,39 @@ export function createPigeonRig(
       scene,
     );
     shoulder.parent = bodyPivot;
-    shoulder.position.set(side * 0.18, 0.06, 0.05);
+    shoulder.position.set(side * 0.185, 0.065, 0.055);
 
     const shoulderParts: Mesh[] = [];
+
+    // Smoothly contoured upper wing covert mantle with authentic dark wing bars texture
     const covert = MeshBuilder.CreateSphere(
       `pigeon_wingCovert_${side}_${id}`,
-      { diameter: 0.36, segments: midSeg },
+      { diameter: 0.39, segments: hiSeg },
       scene,
     );
-    covert.scaling.set(0.28, 0.68, 1.32);
-    covert.position.set(side * 0.038, -0.02, -0.09);
+    covert.scaling.set(0.28, 0.72, 1.38);
+    covert.position.set(side * 0.038, -0.02, -0.095);
     covert.rotation.x = -0.22;
     covert.rotation.y = side * -0.14;
     covert.rotation.z = side * -0.16;
     covert.material = bank.wingCovert;
     shoulderParts.push(covert);
 
-    const bar1 = MeshBuilder.CreateSphere(
-      `pigeon_wingBar1_${side}_${id}`,
-      { diameter: 0.22, segments: lowSeg },
-      scene,
-    );
-    bar1.scaling.set(0.24, 0.92, 0.22);
-    bar1.position.set(side * 0.065, -0.035, -0.13);
-    bar1.rotation.x = -0.22;
-    bar1.rotation.y = side * -0.14;
-    bar1.rotation.z = side * -0.16;
-    bar1.material = bank.wingBarDark;
-    shoulderParts.push(bar1);
-
-    const bar2 = MeshBuilder.CreateSphere(
-      `pigeon_wingBar2_${side}_${id}`,
-      { diameter: 0.2, segments: lowSeg },
-      scene,
-    );
-    bar2.scaling.set(0.22, 0.84, 0.2);
-    bar2.position.set(side * 0.056, -0.052, -0.22);
-    bar2.rotation.x = -0.22;
-    bar2.rotation.y = side * -0.14;
-    bar2.rotation.z = side * -0.16;
-    bar2.material = bank.wingBarDark;
-    shoulderParts.push(bar2);
+    // Secondary overlapping covert scallop row for rich organic feather depth
+    for (let s = 0; s < 3; s++) {
+      const sc = MeshBuilder.CreateSphere(
+        `pigeon_wingSec_${side}_${s}_${id}`,
+        { diameter: 0.19, segments: midSeg },
+        scene,
+      );
+      sc.scaling.set(0.22, 0.58, 1.48 - s * 0.1);
+      sc.position.set(side * (0.056 - s * 0.004), -0.045 - s * 0.018, -0.14 - s * 0.048);
+      sc.rotation.x = -0.24;
+      sc.rotation.y = side * (-0.13 - s * 0.02);
+      sc.rotation.z = side * -0.15;
+      sc.material = s === 1 ? bank.wingPrimary : bank.wingCovert;
+      shoulderParts.push(sc);
+    }
 
     mergeJointParts(
       shoulderParts,
@@ -381,24 +520,25 @@ export function createPigeonRig(
     outer.parent = shoulder;
     outer.position.set(side * 0.04, -0.03, -0.14);
 
-    // 4 overlapping primary flight feather blades merged into 1 sleek feather-fan mesh
+    // 6 smooth, curved, finely tapered primary flight feathers fanned organically
     const featherParts: Mesh[] = [];
-    for (let f = 0; f < 4; f++) {
+    const primaryCount = options.mobileOptimized && !options.isPlayer ? 5 : 6;
+    for (let f = 0; f < primaryCount; f++) {
       const feather = MeshBuilder.CreateSphere(
         `pigeon_feather_${side}_${f}_${id}`,
-        { diameter: 0.16, segments: 6 },
+        { diameter: 0.165, segments: lowSeg },
         scene,
       );
-      const lenScale = 1.65 - f * 0.16;
-      feather.scaling.set(0.18, 0.56 - f * 0.04, lenScale);
+      const lenScale = 1.78 - f * 0.14;
+      feather.scaling.set(0.15, 0.46 - f * 0.028, lenScale);
       feather.position.set(
-        side * (0.015 + f * 0.008),
-        -0.02 - f * 0.022,
-        -0.16 - f * 0.032,
+        side * (0.016 + f * 0.007),
+        -0.015 - f * 0.018,
+        -0.165 - f * 0.028,
       );
-      feather.rotation.x = -0.25 - f * 0.05;
-      feather.rotation.y = side * (-0.1 - f * 0.045);
-      feather.material = f >= 2 ? bank.wingBarDark : bank.wingPrimary;
+      feather.rotation.x = -0.24 - f * 0.042;
+      feather.rotation.y = side * (-0.09 - f * 0.042);
+      feather.material = bank.wingPrimary;
       featherParts.push(feather);
     }
 
@@ -415,24 +555,25 @@ export function createPigeonRig(
   const leftWing = buildLayeredWing(-1);
   const rightWing = buildLayeredWing(1);
 
-  // 4. Layered Fanned Tail Feathers (3 overlapping plumes merged into 1 draw call)
+  // 4. Layered Fanned Tail Rectrices (5 smooth overlapping feathers merged into 1 draw call)
   const tailPivot = new TransformNode(`pigeon_tailPivot_${id}`, scene);
   tailPivot.parent = bodyPivot;
-  tailPivot.position.set(0, -0.11, -0.34);
+  tailPivot.position.set(0, -0.105, -0.34);
 
   const tailParts: Mesh[] = [];
-  const tailAngles = [-0.18, 0, 0.18];
+  const tailAngles = [-0.24, -0.12, 0, 0.12, 0.24];
   tailAngles.forEach((ang, idx) => {
     const plume = MeshBuilder.CreateSphere(
       `pigeon_tailPlume_${idx}_${id}`,
-      { diameter: 0.16, segments: 6 },
+      { diameter: 0.155, segments: lowSeg },
       scene,
     );
-    plume.scaling.set(0.68, 0.18, 2.05);
-    plume.position.set(Math.sin(ang) * 0.09, -0.04, -0.16);
-    plume.rotation.x = -0.3;
+    const centerBoost = idx === 2 ? 1.06 : idx === 1 || idx === 3 ? 1.0 : 0.92;
+    plume.scaling.set(0.56, 0.14, 2.15 * centerBoost);
+    plume.position.set(Math.sin(ang) * 0.11, -0.042 - Math.abs(idx - 2) * 0.005, -0.17);
+    plume.rotation.x = -0.29;
     plume.rotation.y = ang;
-    plume.material = idx === 1 ? bank.wingPrimary : bank.wingBarDark;
+    plume.material = bank.wingPrimary;
     tailParts.push(plume);
   });
   mergeJointParts(tailParts, tailPivot, `pigeon_tailMerged_${id}`, allMeshes);
@@ -449,7 +590,7 @@ export function createPigeonRig(
     const legParts: Mesh[] = [];
     const shin = MeshBuilder.CreateCylinder(
       `pigeon_shin_${side}_${id}`,
-      { diameterTop: 0.048, diameterBottom: 0.036, height: 0.25, tessellation: lowSeg },
+      { diameterTop: 0.046, diameterBottom: 0.034, height: 0.25, tessellation: lowSeg },
       scene,
     );
     shin.position.set(0, -0.12, 0);
@@ -457,15 +598,15 @@ export function createPigeonRig(
     legParts.push(shin);
 
     const toeSpecs: Array<[number, number, number]> = [
-      [0, 0.068, 0.13],
-      [-0.45, 0.055, 0.11],
-      [0.45, 0.055, 0.11],
+      [0, 0.068, 0.132],
+      [-0.45, 0.055, 0.112],
+      [0.45, 0.055, 0.112],
       [Math.PI, -0.035, 0.075],
     ];
     toeSpecs.forEach(([rotY, zOff, len], tIdx) => {
       const toe = MeshBuilder.CreateCylinder(
         `pigeon_toe_${side}_${tIdx}_${id}`,
-        { diameterTop: 0.016, diameterBottom: 0.024, height: len, tessellation: 5 },
+        { diameterTop: 0.015, diameterBottom: 0.024, height: len, tessellation: 6 },
         scene,
       );
       toe.rotation.x = Math.PI * 0.5;
@@ -482,43 +623,174 @@ export function createPigeonRig(
   const leftLegPivot = buildLeg(-1);
   const rightLegPivot = buildLeg(1);
 
-  // 6. Sleek Tactical Revolver Pistol (merged into 1 draw call)
+  // 6. Sleek Tactical Weapons (Player & Remote Humans get all 5 switchable weapons; NPCs keep lean pistol)
   const gunNode = new TransformNode(`pigeon_gun_${id}`, scene);
   gunNode.parent = bodyPivot;
   gunNode.position.set(0.31, 0.04, 0.26);
 
-  const gunParts: Mesh[] = [];
-  const barrel = MeshBuilder.CreateCylinder(
-    `pigeon_gunBarrel_${id}`,
-    { diameter: 0.056, height: 0.34, tessellation: 8 },
-    scene,
-  );
-  barrel.rotation.x = Math.PI * 0.5;
-  barrel.position.set(0, 0.055, 0.12);
-  barrel.material = bank.gunMetal;
-  gunParts.push(barrel);
+  const weaponMeshes: Partial<Record<WeaponId, Mesh>> = {};
 
-  const cylinder = MeshBuilder.CreateCylinder(
-    `pigeon_gunCyl_${id}`,
-    { diameter: 0.092, height: 0.11, tessellation: 8 },
-    scene,
-  );
-  cylinder.rotation.x = Math.PI * 0.5;
-  cylinder.position.set(0, 0.042, 0.015);
-  cylinder.material = bank.gunMetal;
-  gunParts.push(cylinder);
+  if (options.isPlayer || options.isRemotePlayer) {
+    // (a) SNIPER
+    const sniperParts: Mesh[] = [];
+    const sBarrel = MeshBuilder.CreateCylinder(`sniper_b_${id}`, { diameter: 0.044, height: 0.72, tessellation: 8 }, scene);
+    sBarrel.rotation.x = Math.PI * 0.5;
+    sBarrel.position.set(0, 0.06, 0.28);
+    sBarrel.material = bank.gunMetal;
+    sniperParts.push(sBarrel);
 
-  const grip = MeshBuilder.CreateBox(
-    `pigeon_gunGrip_${id}`,
-    { width: 0.056, height: 0.16, depth: 0.08 },
-    scene,
-  );
-  grip.position.set(0, -0.05, -0.045);
-  grip.rotation.x = -0.35;
-  grip.material = bank.gunWood;
-  gunParts.push(grip);
+    const sBody = MeshBuilder.CreateBox(`sniper_body_${id}`, { width: 0.075, height: 0.095, depth: 0.34 }, scene);
+    sBody.position.set(0, 0.03, 0.0);
+    sBody.material = bank.gunWood;
+    sniperParts.push(sBody);
 
-  mergeJointParts(gunParts, gunNode, `pigeon_gunMerged_${id}`, allMeshes);
+    const sStock = MeshBuilder.CreateBox(`sniper_stock_${id}`, { width: 0.065, height: 0.11, depth: 0.24 }, scene);
+    sStock.position.set(0, 0.005, -0.24);
+    sStock.material = bank.gunWood;
+    sniperParts.push(sStock);
+
+    const sScope = MeshBuilder.CreateCylinder(`sniper_scope_${id}`, { diameter: 0.056, height: 0.28, tessellation: 8 }, scene);
+    sScope.rotation.x = Math.PI * 0.5;
+    sScope.position.set(0, 0.125, 0.06);
+    sScope.material = bank.gunMetal;
+    sniperParts.push(sScope);
+
+    weaponMeshes.sniper = mergeJointParts(sniperParts, gunNode, `pigeon_w_sniper_${id}`, allMeshes);
+
+    // (b) AK-47
+    const akParts: Mesh[] = [];
+    const akBarrel = MeshBuilder.CreateCylinder(`ak_b_${id}`, { diameter: 0.046, height: 0.54, tessellation: 8 }, scene);
+    akBarrel.rotation.x = Math.PI * 0.5;
+    akBarrel.position.set(0, 0.065, 0.22);
+    akBarrel.material = bank.gunMetal;
+    akParts.push(akBarrel);
+
+    const akGuard = MeshBuilder.CreateBox(`ak_guard_${id}`, { width: 0.072, height: 0.076, depth: 0.22 }, scene);
+    akGuard.position.set(0, 0.052, 0.16);
+    akGuard.material = bank.gunWood;
+    akParts.push(akGuard);
+
+    const akRec = MeshBuilder.CreateBox(`ak_rec_${id}`, { width: 0.072, height: 0.09, depth: 0.24 }, scene);
+    akRec.position.set(0, 0.042, -0.02);
+    akRec.material = bank.gunMetal;
+    akParts.push(akRec);
+
+    const akStock = MeshBuilder.CreateBox(`ak_stock_${id}`, { width: 0.058, height: 0.095, depth: 0.21 }, scene);
+    akStock.position.set(0, 0.015, -0.22);
+    akStock.rotation.x = 0.12;
+    akStock.material = bank.gunWood;
+    akParts.push(akStock);
+
+    const akMag = MeshBuilder.CreateBox(`ak_mag_${id}`, { width: 0.048, height: 0.19, depth: 0.07 }, scene);
+    akMag.position.set(0, -0.07, 0.08);
+    akMag.rotation.x = 0.32;
+    akMag.material = bank.gunWood;
+    akParts.push(akMag);
+
+    weaponMeshes.ak47 = mergeJointParts(akParts, gunNode, `pigeon_w_ak47_${id}`, allMeshes);
+
+    // (c) MP7
+    const mp7Parts: Mesh[] = [];
+    const mp7Body = MeshBuilder.CreateBox(`mp7_body_${id}`, { width: 0.07, height: 0.095, depth: 0.34 }, scene);
+    mp7Body.position.set(0, 0.05, 0.06);
+    mp7Body.material = bank.gunMetal;
+    mp7Parts.push(mp7Body);
+
+    const mp7Barrel = MeshBuilder.CreateCylinder(`mp7_b_${id}`, { diameter: 0.042, height: 0.16, tessellation: 8 }, scene);
+    mp7Barrel.rotation.x = Math.PI * 0.5;
+    mp7Barrel.position.set(0, 0.058, 0.28);
+    mp7Barrel.material = bank.gunMetal;
+    mp7Parts.push(mp7Barrel);
+
+    const mp7Fore = MeshBuilder.CreateBox(`mp7_fg_${id}`, { width: 0.036, height: 0.11, depth: 0.042 }, scene);
+    mp7Fore.position.set(0, -0.035, 0.16);
+    mp7Fore.material = bank.gunMetal;
+    mp7Parts.push(mp7Fore);
+
+    const mp7Mag = MeshBuilder.CreateBox(`mp7_mag_${id}`, { width: 0.046, height: 0.2, depth: 0.062 }, scene);
+    mp7Mag.position.set(0, -0.08, -0.02);
+    mp7Mag.rotation.x = -0.15;
+    mp7Mag.material = bank.gunMetal;
+    mp7Parts.push(mp7Mag);
+
+    weaponMeshes.mp7 = mergeJointParts(mp7Parts, gunNode, `pigeon_w_mp7_${id}`, allMeshes);
+
+    // (d) UZI
+    const uziParts: Mesh[] = [];
+    const uziBody = MeshBuilder.CreateBox(`uzi_body_${id}`, { width: 0.08, height: 0.1, depth: 0.26 }, scene);
+    uziBody.position.set(0, 0.055, 0.04);
+    uziBody.material = bank.gunMetal;
+    uziParts.push(uziBody);
+
+    const uziBarrel = MeshBuilder.CreateCylinder(`uzi_b_${id}`, { diameter: 0.044, height: 0.12, tessellation: 8 }, scene);
+    uziBarrel.rotation.x = Math.PI * 0.5;
+    uziBarrel.position.set(0, 0.062, 0.21);
+    uziBarrel.material = bank.gunMetal;
+    uziParts.push(uziBarrel);
+
+    const uziMag = MeshBuilder.CreateBox(`uzi_mag_${id}`, { width: 0.048, height: 0.24, depth: 0.064 }, scene);
+    uziMag.position.set(0, -0.09, 0.02);
+    uziMag.material = bank.gunMetal;
+    uziParts.push(uziMag);
+
+    weaponMeshes.uzi = mergeJointParts(uziParts, gunNode, `pigeon_w_uzi_${id}`, allMeshes);
+
+    // (e) BOM
+    const bombParts: Mesh[] = [];
+    const bOrb = MeshBuilder.CreateSphere(`bomb_orb_${id}`, { diameter: 0.19, segments: 10 }, scene);
+    bOrb.position.set(0, 0.02, 0.06);
+    bOrb.material = bank.gunMetal;
+    bombParts.push(bOrb);
+
+    const bBand = MeshBuilder.CreateCylinder(`bomb_band_${id}`, { diameter: 0.2, height: 0.045, tessellation: 10 }, scene);
+    bBand.position.set(0, 0.02, 0.06);
+    bBand.material = bank.gunWood;
+    bombParts.push(bBand);
+
+    const bLed = MeshBuilder.CreateSphere(`bomb_led_${id}`, { diameter: 0.06, segments: 6 }, scene);
+    bLed.position.set(0, 0.12, 0.06);
+    bLed.material = bank.glintRed;
+    bombParts.push(bLed);
+
+    weaponMeshes.bomb = mergeJointParts(bombParts, gunNode, `pigeon_w_bomb_${id}`, allMeshes);
+
+    for (const key of Object.keys(weaponMeshes) as WeaponId[]) {
+      weaponMeshes[key]?.setEnabled(key === 'ak47');
+    }
+  } else {
+    const gunParts: Mesh[] = [];
+    const barrel = MeshBuilder.CreateCylinder(
+      `pigeon_gunBarrel_${id}`,
+      { diameter: 0.056, height: 0.34, tessellation: 8 },
+      scene,
+    );
+    barrel.rotation.x = Math.PI * 0.5;
+    barrel.position.set(0, 0.055, 0.12);
+    barrel.material = bank.gunMetal;
+    gunParts.push(barrel);
+
+    const cylinder = MeshBuilder.CreateCylinder(
+      `pigeon_gunCyl_${id}`,
+      { diameter: 0.092, height: 0.11, tessellation: 8 },
+      scene,
+    );
+    cylinder.rotation.x = Math.PI * 0.5;
+    cylinder.position.set(0, 0.042, 0.015);
+    cylinder.material = bank.gunMetal;
+    gunParts.push(cylinder);
+
+    const grip = MeshBuilder.CreateBox(
+      `pigeon_gunGrip_${id}`,
+      { width: 0.056, height: 0.16, depth: 0.08 },
+      scene,
+    );
+    grip.position.set(0, -0.05, -0.045);
+    grip.rotation.x = -0.35;
+    grip.material = bank.gunWood;
+    gunParts.push(grip);
+
+    mergeJointParts(gunParts, gunNode, `pigeon_gunMerged_${id}`, allMeshes);
+  }
 
   const muzzleFlashMesh = MeshBuilder.CreateCylinder(
     `pigeon_muzzle_${id}`,
@@ -526,7 +798,7 @@ export function createPigeonRig(
     scene,
   );
   muzzleFlashMesh.rotation.x = Math.PI * 0.5;
-  muzzleFlashMesh.position.set(0, 0.055, 0.39);
+  muzzleFlashMesh.position.set(0, 0.055, 0.45);
   muzzleFlashMesh.material = bank.muzzleFlash;
   muzzleFlashMesh.isPickable = false;
   muzzleFlashMesh.isVisible = false;
@@ -545,6 +817,14 @@ export function createPigeonRig(
 
   gunNode.setEnabled(false);
 
+  const originalMaterials = new Map<
+    Mesh,
+    import('@babylonjs/core').Nullable<import('@babylonjs/core').Material>
+  >();
+  for (const m of allMeshes) {
+    originalMaterials.set(m, m.material);
+  }
+
   return {
     root,
     bodyPivot,
@@ -557,12 +837,15 @@ export function createPigeonRig(
     leftLegPivot,
     rightLegPivot,
     gunNode,
+    weaponMeshes,
     muzzleFlashMesh,
     glintMesh,
     shadowDisc,
     bodyMesh,
     originalBodyMat,
     allMeshes,
+    originalMaterials,
+    isGhostStyle: false,
     dispose: () => {
       root.dispose(false, false);
     },
@@ -570,8 +853,81 @@ export function createPigeonRig(
 }
 
 /**
+ * Toggles translucent spectral ghost-bird visual styling for Ghost Spectator mode.
+ */
+export function setPigeonGhostStyle(
+  rig: PigeonRig,
+  enabled: boolean,
+  bank: PigeonMaterialBank,
+): void {
+  if (rig.isGhostStyle === enabled) return;
+  rig.isGhostStyle = enabled;
+  rig.shadowDisc.isVisible = !enabled;
+  if (enabled) {
+    rig.gunNode.setEnabled(false);
+    rig.glintMesh.isVisible = false;
+    rig.muzzleFlashMesh.isVisible = false;
+    for (const m of rig.allMeshes) {
+      m.material = bank.ghostBodyMat;
+    }
+  } else {
+    for (const m of rig.allMeshes) {
+      m.material = rig.originalMaterials.get(m) ?? rig.originalBodyMat;
+    }
+  }
+}
+
+/**
+ * Creates a floating Ghost-Vision spectral beacon above an active player
+ * so flying Ghost Bird spectators immediately see who the REAL active players are!
+ */
+export function createGhostRevealBeacon(
+  scene: Scene,
+  bank: PigeonMaterialBank,
+  id: string,
+  isHumanPlayer: boolean,
+): TransformNode {
+  const node = new TransformNode(`ghost_beacon_${id}`, scene);
+  const mat = isHumanPlayer ? bank.ghostBeaconHuman : bank.ghostBeaconBot;
+
+  const diamond = MeshBuilder.CreatePolyhedron(
+    `ghost_diamond_${id}`,
+    { type: 1, size: isHumanPlayer ? 0.28 : 0.21 },
+    scene,
+  );
+  diamond.position.y = 1.45;
+  diamond.material = mat;
+  diamond.isPickable = false;
+  diamond.parent = node;
+
+  const pillar = MeshBuilder.CreateCylinder(
+    `ghost_pillar_${id}`,
+    { diameterTop: 0.03, diameterBottom: 0.14, height: 2.2, tessellation: 6 },
+    scene,
+  );
+  pillar.position.y = 2.65;
+  pillar.material = mat;
+  pillar.isPickable = false;
+  pillar.parent = node;
+
+  const halo = MeshBuilder.CreateTorus(
+    `ghost_halo_${id}`,
+    { diameter: isHumanPlayer ? 1.15 : 0.9, thickness: 0.06, tessellation: 16 },
+    scene,
+  );
+  halo.position.y = 0.08;
+  halo.material = mat;
+  halo.isPickable = false;
+  halo.parent = node;
+
+  node.setEnabled(false);
+  return node;
+}
+
+/**
  * Updates smooth wing extension/flapping, head-bob, leg stride, pecking,
- * wall-cover crouching/leaning with tilted-head edge peeking, and 360-degree dodge rolls.
+ * wall-cover crouching/leaning with tilted-head edge peeking, 360-degree dodge rolls,
+ * and all 7 expressive Pigeon Emotes (Puff up, Preen, Coo, Flap, Shake, Scratch, Dance).
  */
 export function animatePigeonRig(
   rig: PigeonRig,
@@ -582,13 +938,17 @@ export function animatePigeonRig(
     wingFlapTime: number;
     pecking: boolean;
     peckPhase: number;
+    emote?: PigeonEmoteId | null;
+    emoteTime?: number;
     inCover?: boolean;
     coverPeeking?: boolean;
     coverEdgeDir?: -1 | 0 | 1;
     rolling?: boolean;
     rollProgress?: number; // 0..1
     rollAxis?: 'side_left' | 'side_right' | 'forward' | 'back';
+    perchedOnWire?: boolean;
     weaponDrawn: boolean;
+    activeWeapon?: WeaponId;
     recoil: number;
     squashY: number;
     hitFlashActive: boolean;
@@ -602,23 +962,32 @@ export function animatePigeonRig(
     wingFlapTime,
     pecking,
     peckPhase,
+    emote = null,
+    emoteTime = 0,
     inCover = false,
     coverPeeking = false,
     coverEdgeDir = 0,
     rolling = false,
     rollProgress = 0,
     rollAxis = 'forward',
+    perchedOnWire = false,
     weaponDrawn,
+    activeWeapon,
     recoil,
     squashY,
     hitFlashActive,
     bank,
   } = params;
 
-  const invSq = 1 / Math.sqrt(Math.max(0.6, squashY));
-  rig.bodyPivot.scaling.set(invSq, squashY, invSq);
+  let scaleX = 1 / Math.sqrt(Math.max(0.6, squashY));
+  let scaleY = squashY;
+  let scaleZ = scaleX;
 
-  const desiredBodyMat = hitFlashActive ? bank.hitFlash : rig.originalBodyMat;
+  const desiredBodyMat = rig.isGhostStyle
+    ? bank.ghostBodyMat
+    : hitFlashActive
+      ? bank.hitFlash
+      : rig.originalBodyMat;
   if (rig.bodyMesh.material !== desiredBodyMat) {
     rig.bodyMesh.material = desiredBodyMat;
   }
@@ -660,14 +1029,27 @@ export function animatePigeonRig(
     rig.leftWingOuter.rotation.set(0.1, 0.45, -0.38 - outerLag * 0.45);
     rig.rightWingOuter.rotation.set(0.1, -0.45, 0.38 + outerLag * 0.45);
     rig.tailPivot.rotation.x = 0.14;
+  } else if (perchedOnWire) {
+    // 2b. Perched & Balancing on Overhead Power Cable!
+    const sway = Math.sin(wingFlapTime * 2.8) * 0.075;
+    rig.bodyPivot.position.y = 0.42;
+    rig.bodyPivot.rotation.set(-0.12 + sway * 0.45, 0, sway);
+    rig.headPivot.position.set(0, 0.36, 0.25);
+    rig.headPivot.rotation.set(0.08, Math.sin(wingFlapTime * 1.4) * 0.18, -sway * 0.7);
+    rig.leftLegPivot.rotation.x = -0.18 + Math.sin(walkPhase) * 0.22 * moveSpeedRatio;
+    rig.rightLegPivot.rotation.x = -0.18 - Math.sin(walkPhase) * 0.22 * moveSpeedRatio;
+    rig.leftWingShoulder.rotation.set(0, 0, -0.08 - Math.abs(sway) * 0.7);
+    rig.rightWingShoulder.rotation.set(0, 0, 0.08 + Math.abs(sway) * 0.7);
+    rig.leftWingOuter.rotation.set(0, 0, 0);
+    rig.rightWingOuter.rotation.set(0, 0, 0);
+    rig.tailPivot.rotation.x = -0.22 - sway * 0.8;
   } else if (inCover) {
     // 3. Wall Cover Stealth Posture — with tilted-head peeking when at a wall edge!
     const crouchDrop = coverPeeking ? 0.02 : 0.11;
     rig.bodyPivot.position.y = 0.44 - crouchDrop;
 
     if (coverEdgeDir !== 0) {
-      // Positioned at the edge/corner of the wall: tilt head sideways & crane around edge!
-      const leanSign = coverEdgeDir; // -1 = left edge, +1 = right edge
+      const leanSign = coverEdgeDir;
       const bodyLeanZ = coverPeeking ? -leanSign * 0.26 : -leanSign * 0.15;
       rig.bodyPivot.rotation.set(
         coverPeeking ? 0.08 : -0.14,
@@ -678,10 +1060,9 @@ export function animatePigeonRig(
       rig.headPivot.rotation.set(
         coverPeeking ? -0.06 : 0.08,
         coverPeeking ? leanSign * 0.15 : leanSign * 0.72,
-        -leanSign * (coverPeeking ? 0.28 : 0.46), // Expressive sideways head tilt at wall edge!
+        -leanSign * (coverPeeking ? 0.28 : 0.46),
       );
     } else {
-      // Middle of the wall: crouched flush against wall
       rig.bodyPivot.rotation.set(
         coverPeeking ? 0.08 : -0.16,
         0,
@@ -702,6 +1083,123 @@ export function animatePigeonRig(
     rig.leftWingOuter.rotation.set(0, 0, 0);
     rig.rightWingOuter.rotation.set(0, 0, 0);
     rig.tailPivot.rotation.x = -0.05;
+  } else if (emote) {
+    // 3b. Expressive 7-Emote Pigeon Animations!
+    const t = emoteTime;
+    rig.leftLegPivot.rotation.x = 0;
+    rig.rightLegPivot.rotation.x = 0;
+    rig.bodyPivot.position.y = 0.44;
+    rig.bodyPivot.rotation.set(0, 0, 0);
+    rig.headPivot.position.set(0, 0.36, 0.25);
+    rig.headPivot.rotation.set(0, 0, 0);
+    rig.leftWingShoulder.rotation.set(0, 0, -0.04);
+    rig.rightWingShoulder.rotation.set(0, 0, 0.04);
+    rig.leftWingOuter.rotation.set(0, 0, 0);
+    rig.rightWingOuter.rotation.set(0, 0, 0);
+    rig.tailPivot.rotation.x = 0;
+
+    switch (emote) {
+      case 'puff_up': {
+        // Inflate chest & plumage dramatically like a proud territorial pigeon
+        const pulse = 0.5 + 0.5 * Math.sin(t * 5.2);
+        const swell = 1.18 + pulse * 0.14;
+        scaleX *= swell;
+        scaleY *= 1.12 + pulse * 0.09;
+        scaleZ *= 1.14 + pulse * 0.1;
+        rig.bodyPivot.position.y = 0.48 + pulse * 0.03;
+        rig.bodyPivot.rotation.set(-0.22 - pulse * 0.06, Math.sin(t * 2.4) * 0.12, 0);
+        rig.headPivot.position.set(0, 0.39, 0.2);
+        rig.headPivot.rotation.set(-0.18, Math.sin(t * 2.4) * 0.18, 0);
+        rig.leftWingShoulder.rotation.set(0.06, 0.12, -0.22 - pulse * 0.12);
+        rig.rightWingShoulder.rotation.set(0.06, -0.12, 0.22 + pulse * 0.12);
+        rig.tailPivot.rotation.x = 0.22;
+        break;
+      }
+      case 'preen': {
+        // Turn head smoothly back toward wing covert and groom feathers rapidly
+        const nibble = Math.sin(t * 22);
+        rig.bodyPivot.rotation.set(0.08, -0.16, 0.14);
+        rig.bodyPivot.position.y = 0.43;
+        rig.headPivot.position.set(0.09, 0.29 + nibble * 0.015, 0.12);
+        rig.headPivot.rotation.set(0.58 + nibble * 0.12, 1.52, -0.26);
+        rig.rightWingShoulder.rotation.set(0.12, -0.22, 0.36 + Math.max(0, nibble) * 0.08);
+        rig.leftWingShoulder.rotation.set(0, 0, -0.06);
+        rig.tailPivot.rotation.x = -0.08;
+        break;
+      }
+      case 'coo': {
+        // Classic rhythmic pigeon bow & pulsing iridescent throat
+        const beat = Math.max(0, Math.sin(t * 6.8));
+        const swell = 1 + beat * 0.18;
+        scaleX *= swell;
+        scaleZ *= 1 + beat * 0.12;
+        rig.bodyPivot.rotation.set(0.18 + beat * 0.24, Math.sin(t * 2.2) * 0.18, 0);
+        rig.bodyPivot.position.y = 0.44 - beat * 0.05;
+        rig.headPivot.position.set(0, 0.35 - beat * 0.04, 0.28 + beat * 0.06);
+        rig.headPivot.rotation.set(0.32 + beat * 0.32, 0, 0);
+        rig.tailPivot.rotation.x = 0.18 + beat * 0.2;
+        break;
+      }
+      case 'flap': {
+        // Joyful stationary hop & wide wing-flap bursts
+        const hop = Math.abs(Math.sin(t * 6.5));
+        const flap = Math.sin(t * 24);
+        const lag = Math.sin(t * 24 - 0.55);
+        rig.bodyPivot.position.y = 0.48 + hop * 0.16;
+        rig.bodyPivot.rotation.set(-0.22, 0, Math.sin(t * 6.5) * 0.08);
+        rig.leftLegPivot.rotation.x = hop * 0.45;
+        rig.rightLegPivot.rotation.x = hop * 0.45;
+        rig.leftWingShoulder.rotation.set(0.24, 0.35, -1.28 - flap * 0.65);
+        rig.rightWingShoulder.rotation.set(0.24, -0.35, 1.28 + flap * 0.65);
+        rig.leftWingOuter.rotation.set(0.12, 0.46, -0.4 - lag * 0.46);
+        rig.rightWingOuter.rotation.set(0.12, -0.46, 0.4 + lag * 0.46);
+        rig.tailPivot.rotation.x = 0.28;
+        break;
+      }
+      case 'shake': {
+        // High-frequency feather-ruffle shimmy side to side!
+        const envelope = Math.sin(Math.min(1, t / 1.9) * Math.PI);
+        const shimmy = Math.sin(t * 48) * envelope;
+        scaleX *= 1.14 + envelope * 0.08;
+        scaleY *= 1.08 + envelope * 0.06;
+        rig.bodyPivot.position.y = 0.43;
+        rig.bodyPivot.rotation.set(-0.06, shimmy * 0.18, shimmy * 0.34);
+        rig.headPivot.rotation.set(0.06, -shimmy * 0.22, Math.sin(t * 54 + 0.5) * 0.38 * envelope);
+        rig.leftWingShoulder.rotation.set(0.08, 0.15, -0.32 - Math.abs(shimmy) * 0.35);
+        rig.rightWingShoulder.rotation.set(0.08, -0.15, 0.32 + Math.abs(shimmy) * 0.35);
+        rig.tailPivot.rotation.x = -0.1 + Math.abs(shimmy) * 0.2;
+        break;
+      }
+      case 'scratch': {
+        // Lean slightly right, dip cheek, and rapidly scratch with lifted left coral foot
+        const scratchBeat = Math.sin(t * 28);
+        rig.bodyPivot.position.y = 0.42;
+        rig.bodyPivot.rotation.set(0.16, 0.1, -0.26);
+        rig.headPivot.position.set(-0.08, 0.29, 0.24);
+        rig.headPivot.rotation.set(0.46 + scratchBeat * 0.06, -0.58, 0.35);
+        rig.leftLegPivot.rotation.x = -1.52 + scratchBeat * 0.34;
+        rig.rightLegPivot.rotation.x = 0.08;
+        rig.rightWingShoulder.rotation.set(0, 0, 0.22);
+        rig.leftWingShoulder.rotation.set(0, 0, -0.1);
+        break;
+      }
+      case 'dance': {
+        // Playful strutting pigeon dance — rhythmic head-bob, alternating foot stomps & groove sway!
+        const step = Math.sin(t * 11);
+        const bob = Math.abs(Math.sin(t * 11));
+        const groove = Math.sin(t * 5.5);
+        rig.bodyPivot.position.y = 0.44 + bob * 0.06;
+        rig.bodyPivot.rotation.set(0.12 + bob * 0.14, groove * 0.42, step * 0.22);
+        rig.headPivot.position.set(0, 0.35 - bob * 0.04, 0.27 + bob * 0.07);
+        rig.headPivot.rotation.set(0.32 + bob * 0.24, -groove * 0.2, -step * 0.18);
+        rig.leftLegPivot.rotation.x = step * 0.56;
+        rig.rightLegPivot.rotation.x = -step * 0.56;
+        rig.leftWingShoulder.rotation.set(0.1, 0.18, -0.28 - Math.max(0, step) * 0.32);
+        rig.rightWingShoulder.rotation.set(0.1, -0.18, 0.28 + Math.max(0, -step) * 0.32);
+        rig.tailPivot.rotation.x = 0.15 + bob * 0.18;
+        break;
+      }
+    }
   } else {
     // 4. Ground Walk / Pecking Animation
     const stride = Math.sin(walkPhase) * 0.52 * moveSpeedRatio;
@@ -738,14 +1236,26 @@ export function animatePigeonRig(
     rig.tailPivot.rotation.x = Math.sin(walkPhase) * 0.04 * moveSpeedRatio;
   }
 
-  // Weapon visibility & recoil kick
-  const showGun = weaponDrawn && !rolling;
+  rig.bodyPivot.scaling.set(scaleX, scaleY, scaleZ);
+
+  // Weapon visibility, active weapon model switch, & recoil kick (hidden during emotes & rolls)
+  const showGun = weaponDrawn && !rolling && !emote;
   if (rig.gunNode.isEnabled() !== showGun) {
     rig.gunNode.setEnabled(showGun);
   }
   if (showGun) {
+    if (activeWeapon && rig.weaponMeshes) {
+      const keys = Object.keys(rig.weaponMeshes) as WeaponId[];
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        const m = rig.weaponMeshes[k];
+        if (m) m.setEnabled(k === activeWeapon);
+      }
+      rig.muzzleFlashMesh.position.z =
+        activeWeapon === 'sniper' ? 0.68 : activeWeapon === 'ak47' ? 0.54 : 0.42;
+    }
     rig.gunNode.position.z = 0.26 - recoil * 0.14;
-    rig.gunNode.rotation.x = -recoil * 0.55;
+    rig.gunNode.rotation.x = -recoil * 0.52;
   }
 }
 

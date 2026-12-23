@@ -2,11 +2,19 @@ export type MenuModalKind = 'none' | 'multiplayer' | 'help' | 'exit';
 
 interface MenuInfoModalProps {
   kind: MenuModalKind;
+  isAndroidApp?: boolean;
   onClose: () => void;
   onReturnToMenu?: () => void;
+  onConfirmExit?: () => void;
 }
 
-export function MenuInfoModal({ kind, onClose, onReturnToMenu }: MenuInfoModalProps) {
+export function MenuInfoModal({
+  kind,
+  isAndroidApp = false,
+  onClose,
+  onReturnToMenu,
+  onConfirmExit,
+}: MenuInfoModalProps) {
   if (kind === 'none') return null;
 
   if (kind === 'exit') {
@@ -31,18 +39,32 @@ export function MenuInfoModal({ kind, onClose, onReturnToMenu }: MenuInfoModalPr
             Rooftop Standby
           </div>
           <h2 className="font-display text-3xl font-extrabold uppercase tracking-wide text-white mb-2">
-            Sesi Diakhiri
+            Keluar dari Game?
           </h2>
           <p className="text-sm text-slate-300 leading-relaxed mb-6">
-            Terima kasih telah bermain Pigeon Agents. Kamu bisa kembali ke menu utama kapan saja untuk memulai misi baru.
+            {isAndroidApp
+              ? 'Yakin ingin keluar dari aplikasi Pigeon Agents?'
+              : 'Terima kasih telah bermain Pigeon Agents. Kamu bisa keluar atau kembali ke menu utama kapan saja.'}
           </p>
-          <button
-            type="button"
-            onClick={onReturnToMenu ?? onClose}
-            className="w-full px-5 py-2.5 rounded-full bg-[#3866a8] hover:bg-[#4679c4] text-white text-sm font-bold cursor-pointer"
-          >
-            Kembali ke Menu Utama
-          </button>
+          <div className="flex flex-col gap-2.5">
+            {onConfirmExit && (
+              <button
+                type="button"
+                data-testid="confirm-exit-app-btn"
+                onClick={onConfirmExit}
+                className="w-full px-5 py-2.5 rounded-full bg-[#dc4b38] hover:bg-[#eb5b47] text-white text-sm font-bold cursor-pointer"
+              >
+                Keluar Aplikasi
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onReturnToMenu ?? onClose}
+              className="w-full px-5 py-2.5 rounded-full bg-[#3866a8] hover:bg-[#4679c4] text-white text-sm font-bold cursor-pointer"
+            >
+              Kembali ke Menu Utama
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -114,28 +136,32 @@ export function MenuInfoModal({ kind, onClose, onReturnToMenu }: MenuInfoModalPr
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                 <div className="rounded-xl p-3 bg-slate-900/65 border border-white/10">
-                  <div className="font-bold text-white mb-1">Gerak & Terbang</div>
-                  <div className="text-slate-300">WASD / Joystick · Space / Flap untuk kepak sayap</div>
+                  <div className="font-bold text-white mb-1">Terbang, Kabel Listrik &amp; Gedung Luar</div>
+                  <div className="text-slate-300">Tekan Space / Flap berulang kali untuk terbang ke kabel listrik (otomatis bertengger) atau melintasi pagar menuju atap gedung luar!</div>
                 </div>
                 <div className="rounded-xl p-3 bg-slate-900/65 border border-white/10">
-                  <div className="font-bold text-white mb-1">Menyandar Dinding (Cover)</div>
-                  <div className="text-slate-300">Tekan C / Tombol Cover di dekat dinding atau kotak AC untuk bersembunyi, lalu tembak untuk mengintip</div>
+                  <div className="font-bold text-white mb-1">5 Slot Senjata (Bar Bawah)</div>
+                  <div className="text-slate-300">Pilih Sniper (1), AK-47 (2), MP7 (3), UZI (4), atau Bom (5) dari bar bawah. Tahan Fire untuk tembakan otomatis!</div>
                 </div>
                 <div className="rounded-xl p-3 bg-slate-900/65 border border-white/10">
-                  <div className="font-bold text-white mb-1">Berguling Menghindar (Roll)</div>
-                  <div className="text-slate-300">Tekan V / Ctrl / Tombol Roll + arah untuk berguling ke samping atau depan menghindari peluru</div>
+                  <div className="font-bold text-white mb-1">Menyandar Dinding &amp; Roll</div>
+                  <div className="text-slate-300">Tekan C / Cover dekat dinding untuk sembunyi &amp; miringkan kepala di tepi dinding. Tekan V / Roll untuk berguling menghindar.</div>
                 </div>
                 <div className="rounded-xl p-3 bg-slate-900/65 border border-white/10">
-                  <div className="font-bold text-white mb-1">Makan Roti & Remah (+HP)</div>
-                  <div className="text-slate-300">Dekati potongan roti di lantai dan tekan E / Peck untuk memakannya & memulihkan Health (+18 HP)</div>
+                  <div className="font-bold text-white mb-1">Makan Roti &amp; Remah (+HP)</div>
+                  <div className="text-slate-300">Dekati potongan roti di lantai dan tekan E / Peck untuk memakannya &amp; memulihkan Health (+18 HP).</div>
                 </div>
                 <div className="rounded-xl p-3 bg-slate-900/65 border border-white/10">
-                  <div className="font-bold text-white mb-1">Teropong & Tembak</div>
-                  <div className="text-slate-300">Klik Kanan / 3 / Zoom untuk teropong · Klik Kiri / Fire untuk menembak · R untuk Reload</div>
+                  <div className="font-bold text-white mb-1">Multiplayer, Deathcam &amp; Mode Hantu</div>
+                  <div className="text-slate-300">Main 2–8 pemain lewat kode room! Saat tertembak, Deathcam melacak posisi penembak, lalu kamu terbang bebas sebagai Hantu Burung melihat pemain aktif yang asli.</div>
                 </div>
                 <div className="rounded-xl p-3 bg-slate-900/65 border border-white/10">
-                  <div className="font-bold text-white mb-1">Kustomisasi HUD & POV</div>
-                  <div className="text-slate-300">Buka Setting untuk geser tombol HUD, atur ukuran/transparan, grafik, suara, resolusi & kamera POV</div>
+                  <div className="font-bold text-white mb-1">Emote Burung &amp; Menyamar Aman [F]</div>
+                  <div className="text-slate-300">Semua burung di atap melakukan 7 emote yang sama (Puff up, Preen, Coo, Flap, Shake, Scratch &amp; Dance). Tekan F untuk menirunya agar aman bersembunyi dari agen musuh!</div>
+                </div>
+                <div className="rounded-xl p-3 bg-slate-900/65 border border-white/10">
+                  <div className="font-bold text-white mb-1">Edit HUD Bebas &amp; Setting</div>
+                  <div className="text-slate-300">Buka Setting → Edit HUD untuk menggeser semua tombol bebas ke mana saja di layar, ubah ukuran, transparansi, grafik &amp; POV.</div>
                 </div>
               </div>
 

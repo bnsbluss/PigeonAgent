@@ -219,3 +219,380 @@ export function createContactShadowTexture(scene: Scene): DynamicTexture {
   tex.update();
   return tex;
 }
+
+/**
+ * Generates a realistic, organic overlapping Rock Pigeon contour-feather texture
+ * with soft scalloped barbs, subtle downy shading, and natural grey-white plumage.
+ */
+export function createPigeonPlumageTexture(
+  scene: Scene,
+  name: string,
+  palette: {
+    base: string;
+    highlight: string;
+    shadow: string;
+    edgeTip: string;
+  },
+): DynamicTexture {
+  const size = 512;
+  const tex = new DynamicTexture(name, { width: size, height: size }, scene, true);
+  const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+
+  // Silky natural base plumage gradient
+  const bg = ctx.createLinearGradient(0, 0, 0, size);
+  bg.addColorStop(0, palette.highlight);
+  bg.addColorStop(0.55, palette.base);
+  bg.addColorStop(1, palette.shadow);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, size, size);
+
+  // Soft overlapping velvety contour feathers (flowing downward without harsh polka-dots)
+  const rows = 20;
+  const cols = 14;
+  const rowStep = size / rows;
+  const colStep = size / cols;
+
+  for (let r = -1; r <= rows + 1; r++) {
+    const stagger = (r % 2) * (colStep * 0.5);
+    for (let c = -1; c <= cols + 1; c++) {
+      const seed = Math.sin(r * 19.37 + c * 43.11) * 43758.5453;
+      const jitter = seed - Math.floor(seed);
+      const cx = c * colStep + stagger + (jitter - 0.5) * 4;
+      const cy = r * rowStep + (jitter - 0.5) * 2.5;
+      const fw = colStep * (0.72 + jitter * 0.14);
+      const fh = rowStep * (1.85 + jitter * 0.22);
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.beginPath();
+      ctx.moveTo(0, -fh * 0.42);
+      ctx.bezierCurveTo(fw * 0.96, -fh * 0.08, fw * 0.85, fh * 0.72, 0, fh * 0.98);
+      ctx.bezierCurveTo(-fw * 0.85, fh * 0.72, -fw * 0.96, -fh * 0.08, 0, -fh * 0.42);
+      ctx.closePath();
+
+      // Gentle silky sheen gradient with subtle luminous feather edge
+      const fGrad = ctx.createLinearGradient(0, -fh * 0.35, 0, fh * 0.98);
+      fGrad.addColorStop(0, palette.base);
+      fGrad.addColorStop(0.45, palette.highlight);
+      fGrad.addColorStop(0.86, palette.edgeTip);
+      fGrad.addColorStop(1, palette.shadow);
+      ctx.globalAlpha = 0.72;
+      ctx.fillStyle = fGrad;
+      ctx.fill();
+
+      // Soft delicate rachis shaft highlight
+      ctx.globalAlpha = 0.26;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.moveTo(0, -fh * 0.25);
+      ctx.lineTo(0, fh * 0.82);
+      ctx.stroke();
+
+      // Very soft downy radiating barb streaks (low contrast for natural plush fur/feather feel)
+      ctx.globalAlpha = 0.09;
+      ctx.strokeStyle = '#2c3646';
+      ctx.lineWidth = 0.75;
+      for (let b = -2; b <= 2; b++) {
+        const by = fh * (0.04 + (b + 2) * 0.16);
+        ctx.beginPath();
+        ctx.moveTo(0, by - 3);
+        ctx.lineTo(fw * 0.6, by + 6);
+        ctx.moveTo(0, by - 3);
+        ctx.lineTo(-fw * 0.6, by + 6);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  // Fine silky longitudinal down wisps for photographic softness
+  ctx.globalAlpha = 0.14;
+  for (let i = 0; i < 650; i++) {
+    const x = (i * 197 + 19) % size;
+    const y = (i * 263 + 11) % size;
+    ctx.strokeStyle = i % 2 === 0 ? '#ffffff' : '#64748b';
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + ((i % 3) - 1) * 1.4, y + 10);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  tex.update();
+  tex.wrapU = Texture.WRAP_ADDRESSMODE;
+  tex.wrapV = Texture.WRAP_ADDRESSMODE;
+  tex.anisotropicFilteringLevel = 4;
+  return tex;
+}
+
+/**
+ * Generates a true tangent-space RGB Normal Map (neutral rgb(128,128,255))
+ * for smooth overlapping feather-layer lighting in Babylon.js without harsh dark speckles.
+ */
+export function createPigeonPlumageBumpTexture(scene: Scene): DynamicTexture {
+  const size = 256;
+  const tex = new DynamicTexture('pigeonPlumageBumpTex', { width: size, height: size }, scene, true);
+  const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+
+  // Neutral tangent-space normal (0, 0, 1) -> rgb(128, 128, 255)
+  ctx.fillStyle = 'rgb(128, 128, 255)';
+  ctx.fillRect(0, 0, size, size);
+
+  const rows = 18;
+  const cols = 12;
+  const rowStep = size / rows;
+  const colStep = size / cols;
+
+  for (let r = -1; r <= rows + 1; r++) {
+    const stagger = (r % 2) * (colStep * 0.5);
+    for (let c = -1; c <= cols + 1; c++) {
+      const cx = c * colStep + stagger;
+      const cy = r * rowStep;
+      const fw = colStep * 0.68;
+      const fh = rowStep * 1.65;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      // Gentle pillowed Y-slope normal per overlapping feather (subtle & silky)
+      const grad = ctx.createLinearGradient(0, -fh * 0.35, 0, fh * 0.92);
+      grad.addColorStop(0, 'rgb(128, 136, 254)');
+      grad.addColorStop(0.55, 'rgb(128, 128, 255)');
+      grad.addColorStop(0.88, 'rgb(128, 118, 253)');
+      grad.addColorStop(1, 'rgb(128, 112, 251)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(0, -fh * 0.36);
+      ctx.bezierCurveTo(fw * 0.92, 0, fw * 0.8, fh * 0.7, 0, fh * 0.94);
+      ctx.bezierCurveTo(-fw * 0.8, fh * 0.7, -fw * 0.92, 0, 0, -fh * 0.36);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  tex.update();
+  tex.wrapU = Texture.WRAP_ADDRESSMODE;
+  tex.wrapV = Texture.WRAP_ADDRESSMODE;
+  return tex;
+}
+
+/**
+ * Generates the signature iridescent muted teal-emerald & dusty plum shimmering neck collar
+ * of a real Rock Pigeon (blending smoothly into grey head and pale dove-grey breast).
+ */
+export function createPigeonNeckIridescentTexture(
+  scene: Scene,
+  name: string,
+  stalkerTint: boolean = false,
+): DynamicTexture {
+  const size = 256;
+  const tex = new DynamicTexture(name, { width: size, height: size }, scene, true);
+  const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+
+  const grad = ctx.createLinearGradient(0, 0, 0, size);
+  if (stalkerTint) {
+    grad.addColorStop(0, '#788496');
+    grad.addColorStop(0.28, '#556c8a');
+    grad.addColorStop(0.58, '#6c5a82');
+    grad.addColorStop(0.82, '#8b99aa');
+    grad.addColorStop(1, '#aeb9c6');
+  } else {
+    grad.addColorStop(0, '#8592a2');
+    grad.addColorStop(0.26, '#4f887d');
+    grad.addColorStop(0.54, '#5a827e');
+    grad.addColorStop(0.76, '#7f6982');
+    grad.addColorStop(1, '#bcc6d2');
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  const rows = 16;
+  const cols = 12;
+  const rowStep = size / rows;
+  const colStep = size / cols;
+
+  for (let r = -1; r <= rows + 1; r++) {
+    const stagger = (r % 2) * (colStep * 0.5);
+    for (let c = -1; c <= cols + 1; c++) {
+      const cx = c * colStep + stagger;
+      const cy = r * rowStep;
+      const t = Math.max(0, Math.min(1, r / rows));
+      const shimmer =
+        t < 0.52
+          ? stalkerTint
+            ? 'rgba(126, 162, 214, 0.24)'
+            : 'rgba(92, 188, 164, 0.22)'
+          : stalkerTint
+            ? 'rgba(164, 128, 198, 0.22)'
+            : 'rgba(176, 134, 184, 0.2)';
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.fillStyle = shimmer;
+      ctx.beginPath();
+      ctx.ellipse(0, 4, colStep * 0.45, rowStep * 0.72, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  tex.update();
+  tex.wrapU = Texture.WRAP_ADDRESSMODE;
+  tex.wrapV = Texture.WRAP_ADDRESSMODE;
+  return tex;
+}
+
+/**
+ * Generates realistic striped flight-feather vane texture for pigeon wings and tail rectrices,
+ * featuring fine angled barbs, central rachis quills, and classic dark Rock Pigeon wing bars.
+ */
+export function createPigeonWingFeatherTexture(
+  scene: Scene,
+  name: string,
+  darkPrimary: boolean = false,
+): DynamicTexture {
+  const size = 256;
+  const tex = new DynamicTexture(name, { width: size, height: size }, scene, true);
+  const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+
+  const grad = ctx.createLinearGradient(0, 0, 0, size);
+  if (darkPrimary) {
+    grad.addColorStop(0, '#7c8a9a');
+    grad.addColorStop(0.55, '#536070');
+    grad.addColorStop(1, '#2d3540');
+  } else {
+    grad.addColorStop(0, '#b9c4d0');
+    grad.addColorStop(0.4, '#9ba8b8');
+    grad.addColorStop(0.52, '#2d3540');
+    grad.addColorStop(0.62, '#96a4b4');
+    grad.addColorStop(0.74, '#2a313c');
+    grad.addColorStop(0.86, '#7d8c9c');
+    grad.addColorStop(1, '#586575');
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  // Longitudinal vane blades & fine angled barb striations
+  const vaneCount = 8;
+  const vaneW = size / vaneCount;
+  for (let v = 0; v < vaneCount; v++) {
+    const x0 = v * vaneW;
+    const mid = x0 + vaneW * 0.5;
+
+    // Quill shaft
+    ctx.strokeStyle = 'rgba(242, 247, 252, 0.24)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(mid, 0);
+    ctx.lineTo(mid, size);
+    ctx.stroke();
+
+    // Fine feather barbs fanning outward
+    ctx.strokeStyle = 'rgba(28, 36, 48, 0.14)';
+    ctx.lineWidth = 0.75;
+    for (let y = 4; y < size; y += 6) {
+      ctx.beginPath();
+      ctx.moveTo(mid, y);
+      ctx.lineTo(x0 + 2, y + 6);
+      ctx.moveTo(mid, y);
+      ctx.lineTo(x0 + vaneW - 2, y + 6);
+      ctx.stroke();
+    }
+
+    // Vane edge separation
+    ctx.strokeStyle = 'rgba(20, 26, 36, 0.2)';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(x0, 0);
+    ctx.lineTo(x0, size);
+    ctx.stroke();
+  }
+
+  tex.update();
+  tex.wrapU = Texture.WRAP_ADDRESSMODE;
+  tex.wrapV = Texture.WRAP_ADDRESSMODE;
+  return tex;
+}
+
+/**
+ * Generates an alpha-transparent realistic slender single curved pigeon feather texture
+ * (ivory quill, wispy light dove-grey/pearl-white barbs, natural margin notches)
+ * for airborne/ruffled feather particles — zero boxy particles or dark blobs.
+ */
+export function createLooseFeatherTexture(scene: Scene): DynamicTexture {
+  const w = 128;
+  const h = 256;
+  const tex = new DynamicTexture('looseFeatherAlphaTex', { width: w, height: h }, scene, true);
+  const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+  ctx.clearRect(0, 0, w, h);
+
+  // Slender tapered organic pigeon feather silhouette
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(64, 246); // Quill base
+  ctx.bezierCurveTo(50, 210, 36, 148, 40, 88);
+  ctx.bezierCurveTo(44, 42, 54, 14, 66, 8); // Delicate rounded tip
+  ctx.bezierCurveTo(79, 16, 88, 48, 88, 96);
+  ctx.bezierCurveTo(88, 156, 76, 208, 64, 246);
+  ctx.closePath();
+
+  const vaneGrad = ctx.createLinearGradient(0, 8, 0, 246);
+  vaneGrad.addColorStop(0, '#8d9cad');
+  vaneGrad.addColorStop(0.32, '#c8d3df');
+  vaneGrad.addColorStop(0.68, '#e8eef5');
+  vaneGrad.addColorStop(1, '#f8fafc');
+  ctx.fillStyle = vaneGrad;
+  ctx.fill();
+
+  // Fine natural feather barbs radiating from quill
+  ctx.clip();
+  for (let y = 16; y < 228; y += 5) {
+    const shade = y < 84 ? 'rgba(72, 86, 102, 0.24)' : 'rgba(130, 146, 164, 0.2)';
+    ctx.strokeStyle = shade;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(64, y + 6);
+    ctx.quadraticCurveTo(50, y - 1, 34, y - 9);
+    ctx.moveTo(64, y + 6);
+    ctx.quadraticCurveTo(78, y - 1, 94, y - 9);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Natural V-notches along feather vane margins
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.fillStyle = '#000';
+  const notches: Array<[number, number, number]> = [
+    [40, 74, 1],
+    [88, 92, -1],
+    [42, 138, 1],
+    [85, 158, -1],
+    [47, 194, 1],
+  ];
+  for (const [nx, ny, dir] of notches) {
+    ctx.beginPath();
+    ctx.moveTo(nx - dir * 7, ny - 5);
+    ctx.lineTo(nx + dir * 9, ny + 4);
+    ctx.lineTo(nx - dir * 5, ny + 3);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Crisp ivory central quill shaft (rachis)
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
+  ctx.lineWidth = 2.6;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(64, 250);
+  ctx.quadraticCurveTo(62, 130, 66, 14);
+  ctx.stroke();
+
+  tex.hasAlpha = true;
+  tex.update();
+  return tex;
+}
+

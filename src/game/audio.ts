@@ -228,6 +228,135 @@ export class SoundEngine {
     osc.stop(now + 0.14);
   }
 
+  public playWeaponShot(
+    weapon: 'sniper' | 'ak47' | 'mp7' | 'uzi' | 'bomb',
+    distanceFactor: number = 1.0,
+  ): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.noiseBuffer) return;
+    const out = this.getOutputNode(ctx);
+    const now = ctx.currentTime;
+    const pitchJitter = 0.94 + Math.random() * 0.12;
+
+    if (weapon === 'bomb') {
+      // Tactical throw whoosh + beep
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(520, now);
+      bp.frequency.exponentialRampToValueAtTime(1400, now + 0.16);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(this.sfxGain(0.36), now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+      noise.connect(bp);
+      bp.connect(ng);
+      ng.connect(out);
+      noise.start(now);
+      noise.stop(now + 0.2);
+
+      const beep = ctx.createOscillator();
+      beep.type = 'sine';
+      beep.frequency.setValueAtTime(1480, now + 0.04);
+      const bg = ctx.createGain();
+      bg.gain.setValueAtTime(this.sfxGain(0.24), now + 0.04);
+      bg.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+      beep.connect(bg);
+      bg.connect(out);
+      beep.start(now + 0.04);
+      beep.stop(now + 0.14);
+      return;
+    }
+
+    const cfg =
+      weapon === 'sniper'
+        ? { vol: 0.94, bpStart: 1200, bpEnd: 180, dur: 0.38, thumpStart: 180, thumpEnd: 38 }
+        : weapon === 'ak47'
+          ? { vol: 0.78, bpStart: 1550, bpEnd: 320, dur: 0.2, thumpStart: 210, thumpEnd: 54 }
+          : weapon === 'mp7'
+            ? { vol: 0.58, bpStart: 2200, bpEnd: 560, dur: 0.12, thumpStart: 260, thumpEnd: 88 }
+            : { vol: 0.54, bpStart: 2600, bpEnd: 680, dur: 0.095, thumpStart: 310, thumpEnd: 105 };
+
+    const vol = this.sfxGain(Math.max(0.16, Math.min(0.95, cfg.vol * distanceFactor)));
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(cfg.bpStart * pitchJitter, now);
+    bp.frequency.exponentialRampToValueAtTime(cfg.bpEnd, now + cfg.dur * 0.78);
+    bp.Q.value = weapon === 'sniper' ? 0.45 : 0.65;
+
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(vol, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + cfg.dur);
+
+    noise.connect(bp);
+    bp.connect(ng);
+    ng.connect(out);
+    noise.start(now);
+    noise.stop(now + cfg.dur + 0.02);
+
+    const osc = ctx.createOscillator();
+    osc.type = weapon === 'sniper' ? 'sawtooth' : 'triangle';
+    osc.frequency.setValueAtTime(cfg.thumpStart * pitchJitter, now);
+    osc.frequency.exponentialRampToValueAtTime(cfg.thumpEnd, now + cfg.dur * 0.65);
+
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(vol * (weapon === 'sniper' ? 0.92 : 0.72), now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + cfg.dur * 0.7);
+    osc.connect(og);
+    og.connect(out);
+    osc.start(now);
+    osc.stop(now + cfg.dur * 0.72);
+  }
+
+  public playBombExplosion(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.noiseBuffer) return;
+    const out = this.getOutputNode(ctx);
+    const now = ctx.currentTime;
+
+    // Deep sub-bass boom
+    const sub = ctx.createOscillator();
+    sub.type = 'sawtooth';
+    sub.frequency.setValueAtTime(125, now);
+    sub.frequency.exponentialRampToValueAtTime(26, now + 0.55);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(420, now);
+    lp.frequency.exponentialRampToValueAtTime(80, now + 0.58);
+
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(this.sfxGain(0.95), now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.62);
+
+    sub.connect(lp);
+    lp.connect(sg);
+    sg.connect(out);
+    sub.start(now);
+    sub.stop(now + 0.65);
+
+    // Wide explosive blast roar
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const nLp = ctx.createBiquadFilter();
+    nLp.type = 'lowpass';
+    nLp.frequency.setValueAtTime(1600, now);
+    nLp.frequency.exponentialRampToValueAtTime(190, now + 0.65);
+
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(this.sfxGain(0.92), now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
+
+    noise.connect(nLp);
+    nLp.connect(ng);
+    ng.connect(out);
+    noise.start(now);
+    noise.stop(now + 0.75);
+  }
+
   public playEmptyClick(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -562,4 +691,135 @@ export class SoundEngine {
       osc.stop(t + 0.36);
     });
   }
+
+  public playEmote(
+    emote: 'puff_up' | 'preen' | 'coo' | 'flap' | 'shake' | 'scratch' | 'dance',
+  ): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const out = this.getOutputNode(ctx);
+    const now = ctx.currentTime;
+
+    if (emote === 'coo') {
+      // Classic 3-syllable pigeon "coo-roo-coo" warble
+      const phrases = [
+        { offset: 0, dur: 0.22, f0: 410, f1: 470 },
+        { offset: 0.26, dur: 0.16, f0: 380, f1: 430 },
+        { offset: 0.46, dur: 0.34, f0: 440, f1: 350 },
+      ];
+      for (const p of phrases) {
+        const t = now + p.offset;
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(p.f0, t);
+        osc.frequency.linearRampToValueAtTime(p.f1, t + p.dur);
+
+        const lfo = ctx.createOscillator();
+        lfo.frequency.value = 28;
+        const lfoG = ctx.createGain();
+        lfoG.gain.value = 22;
+        lfo.connect(lfoG);
+        lfoG.connect(osc.frequency);
+
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(this.sfxGain(0.32), t + 0.04);
+        g.gain.exponentialRampToValueAtTime(0.001, t + p.dur);
+
+        osc.connect(g);
+        g.connect(out);
+        osc.start(t);
+        lfo.start(t);
+        osc.stop(t + p.dur + 0.02);
+        lfo.stop(t + p.dur + 0.02);
+      }
+      return;
+    }
+
+    if (emote === 'flap') {
+      this.playWingFlap(0.32);
+      window.setTimeout(() => this.playWingFlap(0.28), 180);
+      window.setTimeout(() => this.playWingFlap(0.3), 380);
+      return;
+    }
+
+    if (emote === 'shake' && this.noiseBuffer) {
+      // Rapid feather-ruffle flutter bursts
+      for (let i = 0; i < 4; i++) {
+        const t = now + i * 0.11;
+        const noise = ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(920 + i * 110, t);
+        bp.Q.value = 1.4;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(this.sfxGain(0.34), t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.095);
+        noise.connect(bp);
+        bp.connect(g);
+        g.connect(out);
+        noise.start(t);
+        noise.stop(t + 0.11);
+      }
+      return;
+    }
+
+    if (emote === 'puff_up') {
+      // Deep proud throat puff
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(240, now);
+      osc.frequency.linearRampToValueAtTime(340, now + 0.24);
+      osc.frequency.linearRampToValueAtTime(260, now + 0.45);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(this.sfxGain(0.34), now + 0.08);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(now);
+      osc.stop(now + 0.5);
+      return;
+    }
+
+    if (emote === 'dance') {
+      // Cheerful rhythmic pigeon dance trills
+      const notes = [440, 523.25, 493.88, 587.33];
+      notes.forEach((f, i) => {
+        const t = now + i * 0.14;
+        const osc = ctx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, t);
+        osc.frequency.linearRampToValueAtTime(f * 1.1, t + 0.09);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(this.sfxGain(0.24), t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+        osc.connect(g);
+        g.connect(out);
+        osc.start(t);
+        osc.stop(t + 0.13);
+      });
+      return;
+    }
+
+    // 'preen' or 'scratch': soft feather nibbles / light taps
+    for (let i = 0; i < 4; i++) {
+      const t = now + i * 0.13;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(emote === 'preen' ? 760 : 540, t);
+      osc.frequency.exponentialRampToValueAtTime(280, t + 0.035);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(this.sfxGain(0.18), t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(t);
+      osc.stop(t + 0.05);
+    }
+  }
 }
+

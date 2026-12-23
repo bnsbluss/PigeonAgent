@@ -67,10 +67,13 @@ jobs:
         run: npm install --legacy-peer-deps
 
       - name: Build web bundle (Vite)
-        run: npm run build
+        run: |
+          npm run build
+          rm -f dist/*.apk
+          rm -rf dist/assets/aistudio
 
       - name: Install Capacitor Android tooling
-        run: npm install --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+        run: npm install --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/app@7
 
       - name: Generate and sync Android project
         run: |
@@ -80,8 +83,17 @@ jobs:
           npx cap sync android
           echo "sdk.dir=$ANDROID_HOME" > android/local.properties
 
-      - name: Configure Android Landscape Lock, Immersive Fullscreen, Hardware Acceleration & WebView Audio
+      - name: Bump Android Version & Configure Landscape Lock, Fullscreen, WebView Audio & Native Exit Bridge
         run: |
+          APP_GRADLE="android/app/build.gradle"
+          VERSION_CODE=$(( ${{ github.run_number }} + 10 ))
+          VERSION_NAME="2.0.${{ github.run_number }}"
+          if [ -f "$APP_GRADLE" ]; then
+            sed -i "s/versionCode [0-9]\+/versionCode ${VERSION_CODE}/g" "$APP_GRADLE"
+            sed -i "s/versionName \"[^\"]*\"/versionName \"${VERSION_NAME}\"/g" "$APP_GRADLE"
+            echo "Android APK version set to ${VERSION_NAME} (versionCode ${VERSION_CODE})"
+          fi
+
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           if [ -f "$MANIFEST" ]; then
             if ! grep -q "android:hardwareAccelerated" "$MANIFEST"; then
@@ -98,12 +110,34 @@ jobs:
           package com.pigeonagents.game;
 
           import android.content.pm.ActivityInfo;
+          import android.os.Build;
           import android.os.Bundle;
+          import android.os.Process;
           import android.view.View;
+          import android.webkit.JavascriptInterface;
           import android.webkit.WebSettings;
           import com.getcapacitor.BridgeActivity;
 
           public class MainActivity extends BridgeActivity {
+              private class NativeExitBridge {
+                  @JavascriptInterface
+                  public void exitApp() {
+                      runOnUiThread(() -> {
+                          try {
+                              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                                  finishAndRemoveTask();
+                              } else {
+                                  finishAffinity();
+                              }
+                          } catch (Exception ignored) {
+                              finish();
+                          }
+                          Process.killProcess(Process.myPid());
+                          System.exit(0);
+                      });
+                  }
+              }
+
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
@@ -112,6 +146,7 @@ jobs:
                   if (getBridge() != null && getBridge().getWebView() != null) {
                       WebSettings settings = getBridge().getWebView().getSettings();
                       settings.setMediaPlaybackRequiresUserGesture(false);
+                      getBridge().getWebView().addJavascriptInterface(new NativeExitBridge(), "PigeonAndroid");
                   }
               }
 
@@ -148,6 +183,6 @@ jobs:
       - name: Upload Android APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: pigeon-agents-android-apk
+          name: pigeon-agents-android-v2.0.${{ github.run_number }}
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
