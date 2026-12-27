@@ -11,6 +11,7 @@ interface TouchControlsProps {
   canTakeCover: boolean;
   rolling: boolean;
   nearCrumb: boolean;
+  nearCivilianBird?: boolean;
   settings: GameSettings;
   onMoveChange: (x: number, y: number) => void;
   onLookDelta: (dx: number, dy: number) => void;
@@ -42,6 +43,7 @@ export function TouchControls({
   canTakeCover,
   rolling,
   nearCrumb,
+  nearCivilianBird = false,
   settings,
   onMoveChange,
   onLookDelta,
@@ -278,12 +280,18 @@ export function TouchControls({
         </span>
       </button>
 
-      {/* Peck / Eat Bread (+HP) & Blend Round Button */}
+      {/* Peck / Eat Bread (+HP) / Counter-Peck Bird & Blend Round Button */}
       <button
         type="button"
         tabIndex={-1}
-        aria-label={nearCrumb ? 'Eat bread crumb to heal HP' : 'Peck crumbs to blend in'}
-        data-active={equip === 'disguise' || nearCrumb}
+        aria-label={
+          nearCrumb
+            ? 'Eat bread crumb to heal HP'
+            : nearCivilianBird
+              ? 'Peck nearby bird'
+              : 'Peck crumbs to blend in'
+        }
+        data-active={equip === 'disguise' || nearCrumb || nearCivilianBird}
         style={getControlStyle('blend')}
         onPointerDown={(e) => {
           e.stopPropagation();
@@ -296,7 +304,7 @@ export function TouchControls({
           <path d="M16 4c1.5 0 2.6 1 2.9 2.3L21 7.2l-1.9 1.1c-.4 2.1-1.9 4-4.1 5.1l1.5 5.1h-2.1l-1.2-3.8c-1.8.4-3.7.2-5.4-.7L4 16l1.7-3.4C4.7 11.4 4.2 9.9 4.5 8.3 5 5.8 7.5 4.5 10 5.5c1.5.6 2.6 1.7 3.3 3 .2-2.5 1.1-4.5 2.7-4.5z" />
         </svg>
         <span className="text-[8px] font-semibold tracking-wider uppercase opacity-90">
-          {nearCrumb ? '+HP' : 'Peck'}
+          {nearCrumb ? '+HP' : nearCivilianBird ? 'Patok' : 'Peck'}
         </span>
       </button>
 

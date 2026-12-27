@@ -100,6 +100,8 @@ export interface HudSnapshot {
   onOuterBuilding: boolean;
   rolling: boolean;
   nearCrumb: boolean;
+  nearCivilianBird: boolean;
+  dizzyIntensity: number; // 0..1
   exposure: number; // 0..100
   revealed: boolean;
   agentsRemaining: number; // Includes player

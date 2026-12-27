@@ -876,3 +876,226 @@ export function healFromCrumb(
     healed: Math.max(0, clamped - currentHp),
   };
 }
+
+// ==================== AGENT DISGUISE ACCESSORIES & BIRD PECK COMBAT ====================
+
+export const CIVILIAN_PECK_DETECT_RANGE = 5.4;
+export const CIVILIAN_PECK_RANGE = 1.65;
+export const CIVILIAN_PECK_COOLDOWN_SEC = 2.4;
+export const CIVILIAN_PECK_DIZZY_SEC = 2.6;
+export const CIVILIAN_PECK_MAX_DIZZY_SEC = 3.6;
+export const CIVILIAN_PECK_DAMAGE = 5;
+export const PLAYER_PECK_BIRD_RANGE = 2.25;
+
+/**
+ * Secret-agent sunglasses and mustache appear ONLY when the pigeon is detected/revealed
+ * as an agent (and never while disguised or floating as a spectral ghost).
+ */
+export function shouldShowAgentAccessories(
+  revealed: boolean,
+  isGhost: boolean = false,
+): boolean {
+  return Boolean(revealed) && !isGhost;
+}
+
+/**
+ * Adds temporary dizziness duration from a close-range real-bird peck,
+ * clamped smoothly so repeated pecks stay disorienting without infinite stun-lock.
+ */
+export function applyCivilianPeckDizziness(
+  currentDizzySec: number,
+  addSec: number = CIVILIAN_PECK_DIZZY_SEC,
+): number {
+  const base = Math.max(0, currentDizzySec);
+  const delta = Math.max(0, addSec);
+  return Math.min(CIVILIAN_PECK_MAX_DIZZY_SEC, base + delta);
+}
+
+/**
+ * Computes light HP chip when pecked by an angry civilian bird.
+ * Primarily dizzies the agent rather than causing an unfair instant knockout.
+ */
+export function computeCivilianPeckDamage(
+  currentHp: number,
+  damage: number = CIVILIAN_PECK_DAMAGE,
+): number {
+  if (currentHp <= 1) return Math.max(0, currentHp);
+  return Math.max(1, currentHp - Math.max(0, damage));
+}
+
+export interface PeckableBirdCandidate {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  alive: boolean;
+  isAgent: boolean;
+}
+
+/**
+ * Picks the closest living bird within close melee pecking range,
+ * favoring birds in front of the player and civilian birds when equally close.
+ */
+export function findPeckableBirdTarget<T extends PeckableBirdCandidate>(params: {
+  playerX: number;
+  playerY: number;
+  playerZ: number;
+  playerYaw: number;
+  birds: readonly T[];
+  maxRange?: number;
+}): { bird: T; dist: number } | null {
+  const maxRange = params.maxRange ?? PLAYER_PECK_BIRD_RANGE;
+  const fwdX = Math.sin(params.playerYaw);
+  const fwdZ = Math.cos(params.playerYaw);
+  let best: { bird: T; dist: number; score: number } | null = null;
+
+  for (let i = 0; i < params.birds.length; i++) {
+    const bird = params.birds[i];
+    if (!bird.alive) continue;
+    if (Math.abs(bird.y - params.playerY) > 1.25) continue;
+    const dx = bird.x - params.playerX;
+    const dz = bird.z - params.playerZ;
+    const dist = Math.hypot(dx, dz);
+    if (dist > maxRange) continue;
+
+    const dirDot = dist > 1e-4 ? (dx * fwdX + dz * fwdZ) / dist : 1;
+    // Lower score wins: closer distance, in-front bonus, slight civilian preference
+    const score = dist - dirDot * 0.45 - (bird.isAgent ? 0 : 0.2);
+    if (!best || score < best.score) {
+      best = { bird, dist, score };
+    }
+  }
+
+  return best ? { bird: best.bird, dist: best.dist } : null;
+}
+
+// ==================== DIZZY CAMERA RECOVERY & GRAPHICS FEATURE TIERS ====================
+
+/**
+ * Computes smoothly damped camera roll (radians) during temporary bird-peck dizziness.
+ * Guaranteed to decay cleanly back to exact 0 once dizziness ends or camera mode changes
+ * so camera tilt can never get stuck when returning to normal gameplay.
+ */
+export function stepCameraDizzyRoll(params: {
+  currentRoll: number;
+  dizzyTimer: number;
+  dizzyTime: number;
+  active: boolean;
+  dt: number;
+}): number {
+  const dt = Math.max(0, Math.min(0.1, params.dt));
+  const dizzyRatio =
+    params.active && params.dizzyTimer > 0.001
+      ? Math.min(1, params.dizzyTimer / CIVILIAN_PECK_DIZZY_SEC)
+      : 0;
+
+  const targetRoll =
+    dizzyRatio > 0.001 ? Math.sin(params.dizzyTime * 4.6) * 0.095 * dizzyRatio : 0;
+
+  const dampSpeed = targetRoll === 0 ? 14 : 11;
+  const next =
+    params.currentRoll + (targetRoll - params.currentRoll) * (1 - Math.exp(-dampSpeed * dt));
+
+  if (targetRoll === 0 && Math.abs(next) < 0.0005) {
+    return 0;
+  }
+  return next;
+}
+
+/**
+ * Computes an exact unit-length camera upVector rolled around the camera's forward look axis.
+ * When rollRad is ~0, returns exact world-up (0, 1, 0) so Babylon TargetCamera never retains
+ * a stale tilted upVector after dizzy sway finishes.
+ */
+export function computeCameraUpVector(
+  camYaw: number,
+  camPitch: number,
+  rollRad: number,
+): Vec3 {
+  if (!Number.isFinite(rollRad) || Math.abs(rollRad) < 1e-5) {
+    return { x: 0, y: 1, z: 0 };
+  }
+  const sinY = Math.sin(camYaw);
+  const cosY = Math.cos(camYaw);
+  const sinP = Math.sin(camPitch);
+  const cosP = Math.cos(camPitch);
+
+  // Orthonormal camera-up and camera-right orthogonal to forward = (sinY*cosP, -sinP, cosY*cosP)
+  const upX = sinY * sinP;
+  const upY = cosP;
+  const upZ = cosY * sinP;
+
+  const rightX = cosY;
+  const rightZ = -sinY;
+
+  const cosR = Math.cos(rollRad);
+  const sinR = Math.sin(rollRad);
+
+  const rx = upX * cosR + rightX * sinR;
+  const ry = upY * cosR;
+  const rz = upZ * cosR + rightZ * sinR;
+  const len = Math.hypot(rx, ry, rz) || 1;
+  return { x: rx / len, y: ry / len, z: rz / len };
+}
+
+export interface GraphicsFeatureFlags {
+  usePbr: boolean;
+  planarReflections: boolean;
+  mirrorResolution: number;
+  mirrorRefreshRate: number;
+  emissiveBloom: boolean;
+  volumetricFog: boolean;
+  volumetricShaftCount: number;
+  colorGrading: boolean;
+  rainDropCount: number;
+  rainSplashCount: number;
+}
+
+export function getGraphicsFeatureFlags(
+  quality: 'low' | 'medium' | 'high',
+  isMobile: boolean,
+  isSoftwareGl: boolean,
+): GraphicsFeatureFlags {
+  if (quality === 'low') {
+    return {
+      usePbr: true,
+      planarReflections: false,
+      mirrorResolution: 128,
+      mirrorRefreshRate: 3,
+      emissiveBloom: false,
+      volumetricFog: true,
+      volumetricShaftCount: 4,
+      colorGrading: true,
+      rainDropCount: 150,
+      rainSplashCount: 14,
+    };
+  }
+  if (quality === 'medium' || isMobile || isSoftwareGl) {
+    return {
+      usePbr: true,
+      planarReflections: true,
+      mirrorResolution: 256,
+      mirrorRefreshRate: 2,
+      emissiveBloom: true,
+      volumetricFog: true,
+      volumetricShaftCount: 7,
+      colorGrading: true,
+      rainDropCount: isSoftwareGl ? 220 : 280,
+      rainSplashCount: 24,
+    };
+  }
+  return {
+    usePbr: true,
+    planarReflections: true,
+    mirrorResolution: 512,
+    mirrorRefreshRate: 1,
+    emissiveBloom: true,
+    volumetricFog: true,
+    volumetricShaftCount: 10,
+    colorGrading: true,
+    rainDropCount: 420,
+    rainSplashCount: 36,
+  };
+}
+
+

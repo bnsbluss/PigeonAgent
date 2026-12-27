@@ -2,17 +2,24 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MAP_ORDER, MAPS } from './maps';
 import {
+  CIVILIAN_PECK_DIZZY_SEC,
+  CIVILIAN_PECK_MAX_DIZZY_SEC,
   PARAPET_TOP_Y,
   PLAYER_SPAWN,
   ROOFTOP_OBSTACLES,
   ROOF_HALF_W,
+  applyCivilianPeckDizziness,
   calculateEliminationPoints,
+  computeCameraUpVector,
+  computeCivilianPeckDamage,
   computeRollVelocity,
   evaluateMatchOutcome,
   evaluateWirePoint,
   findNearbyCoverWall,
+  findPeckableBirdTarget,
   findWirePerchPoint,
   formatMatchTimer,
+  getGraphicsFeatureFlags,
   getMissionConfig,
   getSupportHeightAt,
   getWorldSupportHeightAt,
@@ -22,7 +29,9 @@ import {
   raycastObstacles,
   resolveRooftopCollision,
   resolveWorldCollision,
+  shouldShowAgentAccessories,
   stepAlongWire,
+  stepCameraDizzyRoll,
   updatePlayerExposure,
 } from './rules';
 import { createDefaultSettings, sanitizeSettings } from './settings';
@@ -346,3 +355,118 @@ test('scoring, timer formatting, and match outcomes work as expected', () => {
     'timeout',
   );
 });
+
+test('agent sunglasses & mustache appear only when revealed and hide when disguised or ghost', () => {
+  assert.equal(shouldShowAgentAccessories(false, false), false);
+  assert.equal(shouldShowAgentAccessories(true, false), true);
+  assert.equal(shouldShowAgentAccessories(true, true), false);
+  assert.equal(shouldShowAgentAccessories(false, true), false);
+});
+
+test('civilian bird peck applies bounded temporary dizziness and gentle HP chip', () => {
+  const first = applyCivilianPeckDizziness(0);
+  assert.equal(first, CIVILIAN_PECK_DIZZY_SEC);
+
+  const stacked = applyCivilianPeckDizziness(first, CIVILIAN_PECK_DIZZY_SEC);
+  assert.equal(stacked, CIVILIAN_PECK_MAX_DIZZY_SEC);
+
+  assert.equal(computeCivilianPeckDamage(100), 95);
+  assert.equal(computeCivilianPeckDamage(3), 1);
+});
+
+test('findPeckableBirdTarget selects nearest living bird in range and ignores distant or KO birds', () => {
+  const birds = [
+    { id: 1, x: 0, y: 0, z: 5.5, alive: true, isAgent: false },
+    { id: 2, x: 0.2, y: 0, z: 1.4, alive: false, isAgent: false },
+    { id: 3, x: 0.1, y: 0, z: 1.7, alive: true, isAgent: false },
+    { id: 4, x: 0, y: 0, z: -1.6, alive: true, isAgent: true },
+  ];
+
+  const target = findPeckableBirdTarget({
+    playerX: 0,
+    playerY: 0,
+    playerZ: 0,
+    playerYaw: 0, // facing +Z
+    birds,
+  });
+  assert.ok(target !== null);
+  assert.equal(target!.bird.id, 3);
+
+  const none = findPeckableBirdTarget({
+    playerX: 10,
+    playerY: 0,
+    playerZ: 10,
+    playerYaw: 0,
+    birds,
+  });
+  assert.equal(none, null);
+});
+
+test('dizzy camera roll oscillates while dizzy and always returns to exact 0 when normal', () => {
+  let roll = 0;
+  // Simulate 0.8s of dizzy wobble
+  for (let i = 0; i < 40; i++) {
+    roll = stepCameraDizzyRoll({
+      currentRoll: roll,
+      dizzyTimer: 2.0 - i * 0.02,
+      dizzyTime: i * 0.02 + 0.15,
+      active: true,
+      dt: 0.02,
+    });
+  }
+  assert.ok(Math.abs(roll) > 0.01, 'roll should tilt while dizzy');
+
+  // Now dizziness expires (dizzyTimer = 0): roll MUST smoothly return to exact 0
+  for (let i = 0; i < 80; i++) {
+    roll = stepCameraDizzyRoll({
+      currentRoll: roll,
+      dizzyTimer: 0,
+      dizzyTime: 2.6,
+      active: true,
+      dt: 0.02,
+    });
+  }
+  assert.equal(roll, 0, 'roll must reach exact 0 and never get stuck tilted');
+
+  // Exact world-up (0, 1, 0) when roll is 0 regardless of camera yaw/pitch
+  const normalUp = computeCameraUpVector(1.35, 0.48, 0);
+  assert.deepEqual(normalUp, { x: 0, y: 1, z: 0 });
+
+  // While rolled, upVector remains unit-length and orthogonal to forward look vector
+  const yaw = 0.85;
+  const pitch = 0.35;
+  const rolledUp = computeCameraUpVector(yaw, pitch, 0.12);
+  const fwd = {
+    x: Math.sin(yaw) * Math.cos(pitch),
+    y: -Math.sin(pitch),
+    z: Math.cos(yaw) * Math.cos(pitch),
+  };
+  const len = Math.hypot(rolledUp.x, rolledUp.y, rolledUp.z);
+  const dot = rolledUp.x * fwd.x + rolledUp.y * fwd.y + rolledUp.z * fwd.z;
+  assert.ok(Math.abs(len - 1) < 1e-5, 'rolled upVector must be unit-length');
+  assert.ok(Math.abs(dot) < 1e-5, 'rolled upVector must stay orthogonal to view forward');
+});
+
+test('maps define PBR wetness, volumetric fog, color grading, and map-specific rain', () => {
+  for (const id of MAP_ORDER) {
+    const m = MAPS[id];
+    assert.ok(m.wetness > 0 && m.wetness <= 1, `${id} wetness must be in (0, 1]`);
+    assert.ok(m.fogDensity > 0 && m.fogDensity < 0.05, `${id} fogDensity must be reasonable`);
+    assert.ok(m.bloomWeight > 0, `${id} bloomWeight must be positive`);
+    assert.ok(m.colorGrading.exposure > 0.5 && m.colorGrading.contrast > 0.5);
+  }
+  assert.ok(MAPS.neon_district.rainIntensity > 0.7, 'neon_district should have active rain');
+  assert.ok(MAPS.industrial_mill.rainIntensity >= 0.9, 'industrial_mill should have storm rain');
+  assert.ok(MAPS.sunset_dock.rainIntensity > 0.2, 'sunset_dock should have light drizzle');
+  assert.equal(MAPS.downtown.rainIntensity, 0, 'downtown stays sunny/dry');
+  assert.equal(MAPS.garden_terrace.rainIntensity, 0, 'garden_terrace stays sunny/dry');
+
+  const highFlags = getGraphicsFeatureFlags('high', false, false);
+  assert.equal(highFlags.usePbr, true);
+  assert.equal(highFlags.planarReflections, true);
+  assert.equal(highFlags.emissiveBloom, true);
+  assert.equal(highFlags.volumetricFog, true);
+  assert.equal(highFlags.colorGrading, true);
+});
+
+

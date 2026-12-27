@@ -290,6 +290,31 @@ export function GameHud({
         />
       )}
 
+      {/* Temporary Dizziness Vignette & Banner when Pecked by a Real Bird */}
+      {!inDeathCam && !inGhostMode && hud.dizzyIntensity > 0.02 && (
+        <>
+          <div
+            className="fixed inset-0 pointer-events-none transition-opacity duration-150"
+            style={{
+              opacity: Math.min(0.88, hud.dizzyIntensity * 0.82),
+              background:
+                'radial-gradient(circle at 50% 50%, rgba(250, 204, 21, 0) 38%, rgba(217, 119, 6, 0.34) 74%, rgba(120, 53, 15, 0.62) 100%)',
+            }}
+          />
+          <div
+            className="fixed top-[21%] left-1/2 -translate-x-1/2 px-3.5 py-1 rounded-full text-xs font-extrabold tracking-widest uppercase text-amber-100 hud-text-stroke shadow-lg pointer-events-none"
+            data-testid="hud-dizzy-banner"
+            style={{
+              backgroundColor: 'rgba(120, 53, 15, 0.84)',
+              border: '1.5px solid rgba(253, 224, 71, 0.75)',
+              opacity: Math.min(1, hud.dizzyIntensity * 1.4),
+            }}
+          >
+            ✦ PUSING! DIPATOK BURUNG ASLI ✦
+          </div>
+        </>
+      )}
+
       {/* Top-Center: Match Timer + Compact Activity Compass Dots */}
       <div className="fixed top-12 sm:top-3 [@media(max-height:480px)]:top-2 left-1/2 -translate-x-1/2 flex flex-col items-center gap-0.5 sm:gap-1">
         <div
@@ -621,10 +646,15 @@ export function GameHud({
         </div>
       )}
 
-      {/* Contextual Tactical Prompts (Wire Perch / Outer Building / Wall Cover / Bread Crumb Healing) */}
+      {/* Contextual Tactical Prompts (Wire Perch / Outer Building / Wall Cover / Bread Crumb / Bird Peck) */}
       {!inDeathCam &&
         !inGhostMode &&
-        (hud.perchedOnWire || hud.onOuterBuilding || hud.inCover || hud.canTakeCover || hud.nearCrumb) && (
+        (hud.perchedOnWire ||
+          hud.onOuterBuilding ||
+          hud.inCover ||
+          hud.canTakeCover ||
+          hud.nearCrumb ||
+          hud.nearCivilianBird) && (
         <div
           className="fixed left-1/2 -translate-x-1/2 bottom-[68px] sm:bottom-[76px] [@media(max-height:480px)]:bottom-[56px] flex flex-wrap items-center justify-center gap-1.5 pointer-events-none max-w-[92vw]"
         >
@@ -683,6 +713,18 @@ export function GameHud({
               }}
             >
               [E] Patuk Roti (+HP)
+            </div>
+          )}
+          {hud.nearCivilianBird && !hud.nearCrumb && (
+            <div
+              data-testid="hud-peck-bird-prompt"
+              className="px-3 py-1 rounded-full text-[11px] font-semibold tracking-wide text-amber-100 hud-text-stroke"
+              style={{
+                backgroundColor: 'rgba(84, 46, 16, 0.82)',
+                border: '1px solid rgba(251, 191, 36, 0.58)',
+              }}
+            >
+              [E] Patok Burung Asli
             </div>
           )}
         </div>

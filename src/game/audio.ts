@@ -821,5 +821,113 @@ export class SoundEngine {
       osc.stop(t + 0.05);
     }
   }
+
+  public playDizzyPeckHit(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const out = this.getOutputNode(ctx);
+    const now = ctx.currentTime;
+
+    // Sharp beak peck snap
+    const snap = ctx.createOscillator();
+    snap.type = 'triangle';
+    snap.frequency.setValueAtTime(1180, now);
+    snap.frequency.exponentialRampToValueAtTime(320, now + 0.045);
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(this.sfxGain(0.42), now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    snap.connect(sg);
+    sg.connect(out);
+    snap.start(now);
+    snap.stop(now + 0.06);
+
+    // Wobbly cartoon dizzy warble
+    const warble = ctx.createOscillator();
+    warble.type = 'sine';
+    warble.frequency.setValueAtTime(660, now + 0.04);
+    warble.frequency.linearRampToValueAtTime(480, now + 0.22);
+    warble.frequency.linearRampToValueAtTime(590, now + 0.42);
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 14;
+    const lfoG = ctx.createGain();
+    lfoG.gain.value = 48;
+    lfo.connect(lfoG);
+    lfoG.connect(warble.frequency);
+    const wg = ctx.createGain();
+    wg.gain.setValueAtTime(0.001, now + 0.04);
+    wg.gain.linearRampToValueAtTime(this.sfxGain(0.28), now + 0.09);
+    wg.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+    warble.connect(wg);
+    wg.connect(out);
+    warble.start(now + 0.04);
+    lfo.start(now + 0.04);
+    warble.stop(now + 0.5);
+    lfo.stop(now + 0.5);
+  }
+
+  public playCounterPeckBird(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const out = this.getOutputNode(ctx);
+    const now = ctx.currentTime;
+
+    // Crisp counter-peck pop
+    const pop = ctx.createOscillator();
+    pop.type = 'triangle';
+    pop.frequency.setValueAtTime(1320, now);
+    pop.frequency.exponentialRampToValueAtTime(420, now + 0.045);
+    const pg = ctx.createGain();
+    pg.gain.setValueAtTime(this.sfxGain(0.4), now);
+    pg.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    pop.connect(pg);
+    pg.connect(out);
+    pop.start(now);
+    pop.stop(now + 0.06);
+
+    // Startled pigeon squawk/trill
+    const sq = ctx.createOscillator();
+    sq.type = 'sine';
+    sq.frequency.setValueAtTime(540, now + 0.03);
+    sq.frequency.linearRampToValueAtTime(790, now + 0.12);
+    sq.frequency.linearRampToValueAtTime(480, now + 0.24);
+    const sqg = ctx.createGain();
+    sqg.gain.setValueAtTime(0.001, now + 0.03);
+    sqg.gain.linearRampToValueAtTime(this.sfxGain(0.26), now + 0.06);
+    sqg.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+    sq.connect(sqg);
+    sqg.connect(out);
+    sq.start(now + 0.03);
+    sq.stop(now + 0.26);
+  }
+
+  public playRainPatter(intensity: number = 0.7): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.noiseBuffer || intensity <= 0.05) return;
+    const out = this.getOutputNode(ctx);
+    const now = ctx.currentTime;
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(1900 + Math.random() * 550, now);
+    hp.Q.value = 0.7;
+
+    const gain = ctx.createGain();
+    const peak = this.ambGain(0.055 * Math.min(1, intensity));
+    gain.gain.setValueAtTime(0.0005, now);
+    gain.gain.linearRampToValueAtTime(peak, now + 0.16);
+    gain.gain.linearRampToValueAtTime(peak * 0.85, now + 0.58);
+    gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.82);
+
+    noise.connect(hp);
+    hp.connect(gain);
+    gain.connect(out);
+    noise.start(now);
+    noise.stop(now + 0.84);
+  }
 }
+
+
 

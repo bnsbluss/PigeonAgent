@@ -41,12 +41,18 @@ export interface PigeonMaterialBank {
   ghostBodyMat: StandardMaterial;
   ghostBeaconHuman: StandardMaterial;
   ghostBeaconBot: StandardMaterial;
+  agentGlassesLens: StandardMaterial;
+  agentGlassesFrame: StandardMaterial;
+  agentMustache: StandardMaterial;
+  dizzyStarMat: StandardMaterial;
 }
 
 export interface PigeonRig {
   root: TransformNode;
   bodyPivot: TransformNode;
   headPivot: TransformNode;
+  agentAccessoriesNode: TransformNode;
+  dizzyStarsNode: TransformNode;
   leftWingShoulder: TransformNode;
   leftWingOuter: TransformNode;
   rightWingShoulder: TransformNode;
@@ -206,6 +212,31 @@ export function createPigeonMaterialBank(
   ghostBeaconBot.disableLighting = true;
   ghostBeaconBot.freeze();
 
+  const agentGlassesLens = new StandardMaterial('agentGlassesLens', scene);
+  agentGlassesLens.diffuseColor = Color3.FromHexString('#090d14');
+  agentGlassesLens.specularColor = Color3.FromHexString('#a5d8ff');
+  agentGlassesLens.specularPower = 128;
+  agentGlassesLens.emissiveColor = Color3.FromHexString('#050a12');
+  agentGlassesLens.freeze();
+
+  const agentGlassesFrame = new StandardMaterial('agentGlassesFrame', scene);
+  agentGlassesFrame.diffuseColor = Color3.FromHexString('#222a36');
+  agentGlassesFrame.specularColor = Color3.FromHexString('#e2e8f0');
+  agentGlassesFrame.specularPower = 96;
+  agentGlassesFrame.freeze();
+
+  const agentMustache = new StandardMaterial('agentMustache', scene);
+  agentMustache.diffuseColor = Color3.FromHexString('#1a1412');
+  agentMustache.specularColor = Color3.FromHexString('#4a3c35');
+  agentMustache.specularPower = 24;
+  agentMustache.freeze();
+
+  const dizzyStarMat = new StandardMaterial('pigeonDizzyStar', scene);
+  dizzyStarMat.diffuseColor = Color3.FromHexString('#fef08a');
+  dizzyStarMat.emissiveColor = Color3.FromHexString('#f59e0b');
+  dizzyStarMat.disableLighting = true;
+  dizzyStarMat.freeze();
+
   return {
     bodyDefault: mkPlumage('pigeonBody0', bodyTex0, '#2a313a', 18, 2, 2),
     bodyVariantA: mkPlumage('pigeonBody1', bodyTex1, '#262d36', 18, 2, 2),
@@ -231,6 +262,10 @@ export function createPigeonMaterialBank(
     ghostBodyMat,
     ghostBeaconHuman,
     ghostBeaconBot,
+    agentGlassesLens,
+    agentGlassesFrame,
+    agentMustache,
+    dizzyStarMat,
   };
 }
 
@@ -462,6 +497,180 @@ export function createPigeonRig(
     headParts.push(pupil);
   }
   mergeJointParts(headParts, headPivot, `pigeon_headMerged_${id}`, allMeshes);
+
+  // 2b. Secret-Agent Sunglasses & Handlebar Mustache (visible ONLY when detected/revealed!)
+  const agentAccessoriesNode = new TransformNode(`pigeon_agentAcc_${id}`, scene);
+  agentAccessoriesNode.parent = headPivot;
+  const accessoryParts: Mesh[] = [];
+
+  // Sleek metallic brow-bar & nose bridge across upper cere
+  const browBar = MeshBuilder.CreateBox(
+    `pigeon_shadesBrow_${id}`,
+    { width: 0.21, height: 0.015, depth: 0.022 },
+    scene,
+  );
+  browBar.position.set(0, 0.068, 0.145);
+  browBar.material = bank.agentGlassesFrame;
+  accessoryParts.push(browBar);
+
+  const noseBridge = MeshBuilder.CreateBox(
+    `pigeon_shadesBridge_${id}`,
+    { width: 0.075, height: 0.016, depth: 0.02 },
+    scene,
+  );
+  noseBridge.position.set(0, 0.046, 0.158);
+  noseBridge.material = bank.agentGlassesFrame;
+  accessoryParts.push(noseBridge);
+
+  for (const side of [-1, 1]) {
+    // Front angled polarized spy lens
+    const frontLens = MeshBuilder.CreateBox(
+      `pigeon_shadesFront_${side}_${id}`,
+      { width: 0.105, height: 0.062, depth: 0.022 },
+      scene,
+    );
+    frontLens.position.set(side * 0.092, 0.04, 0.125);
+    frontLens.rotation.y = side * 0.56;
+    frontLens.material = bank.agentGlassesLens;
+    accessoryParts.push(frontLens);
+
+    // Side wrap lens directly covering the pigeon's side eye (clearly visible from side & 3/4 rear!)
+    const sideLens = MeshBuilder.CreateBox(
+      `pigeon_shadesSide_${side}_${id}`,
+      { width: 0.024, height: 0.064, depth: 0.098 },
+      scene,
+    );
+    sideLens.position.set(side * 0.136, 0.036, 0.06);
+    sideLens.rotation.y = side * 0.12;
+    sideLens.material = bank.agentGlassesLens;
+    accessoryParts.push(sideLens);
+
+    // Metallic frame rim & sleek side temple arm extending behind the head
+    const temple = MeshBuilder.CreateBox(
+      `pigeon_shadesTemple_${side}_${id}`,
+      { width: 0.018, height: 0.019, depth: 0.165 },
+      scene,
+    );
+    temple.position.set(side * 0.142, 0.046, -0.025);
+    temple.material = bank.agentGlassesFrame;
+    accessoryParts.push(temple);
+
+    const templeHook = MeshBuilder.CreateBox(
+      `pigeon_shadesHook_${side}_${id}`,
+      { width: 0.018, height: 0.044, depth: 0.02 },
+      scene,
+    );
+    templeHook.position.set(side * 0.138, 0.026, -0.104);
+    templeHook.rotation.x = 0.25;
+    templeHook.material = bank.agentGlassesFrame;
+    accessoryParts.push(templeHook);
+  }
+
+  // Classic Secret-Agent Handlebar Mustache right below the beak (tips flare wider for 3rd-person clarity!)
+  const stacheCenter = MeshBuilder.CreateSphere(
+    `pigeon_stacheCenter_${id}`,
+    { diameter: 0.05, segments: 8 },
+    scene,
+  );
+  stacheCenter.scaling.set(1.25, 0.72, 0.85);
+  stacheCenter.position.set(0, -0.044, 0.172);
+  stacheCenter.material = bank.agentMustache;
+  accessoryParts.push(stacheCenter);
+
+  for (const side of [-1, 1]) {
+    const wing = MeshBuilder.CreateSphere(
+      `pigeon_stacheWing_${side}_${id}`,
+      { diameter: 0.064, segments: 8 },
+      scene,
+    );
+    wing.scaling.set(1.65, 0.68, 0.65);
+    wing.position.set(side * 0.074, -0.048, 0.162);
+    wing.rotation.y = side * -0.32;
+    wing.rotation.z = side * 0.14;
+    wing.material = bank.agentMustache;
+    accessoryParts.push(wing);
+
+    const outer = MeshBuilder.CreateSphere(
+      `pigeon_stacheOuter_${side}_${id}`,
+      { diameter: 0.052, segments: 8 },
+      scene,
+    );
+    outer.scaling.set(1.38, 0.66, 0.64);
+    outer.position.set(side * 0.134, -0.042, 0.138);
+    outer.rotation.y = side * -0.46;
+    outer.rotation.z = side * 0.42;
+    outer.material = bank.agentMustache;
+    accessoryParts.push(outer);
+
+    const curlTip = MeshBuilder.CreateSphere(
+      `pigeon_stacheCurl_${side}_${id}`,
+      { diameter: 0.04, segments: 8 },
+      scene,
+    );
+    curlTip.scaling.set(0.95, 1.05, 0.72);
+    curlTip.position.set(side * 0.162, -0.018, 0.122);
+    curlTip.material = bank.agentMustache;
+    accessoryParts.push(curlTip);
+  }
+
+  for (const p of accessoryParts) {
+    p.parent = null;
+    p.computeWorldMatrix(true);
+  }
+  const mergedAccessories = Mesh.MergeMeshes(accessoryParts, true, true, undefined, false, true);
+  if (mergedAccessories) {
+    mergedAccessories.name = `pigeon_agentAccMerged_${id}`;
+    mergedAccessories.parent = agentAccessoriesNode;
+    mergedAccessories.isPickable = false;
+  } else {
+    for (const p of accessoryParts) {
+      p.parent = agentAccessoriesNode;
+      p.isPickable = false;
+    }
+  }
+  agentAccessoriesNode.setEnabled(false);
+
+  // 2c. Orbiting Golden Dizzy Stars Halo (visible only when temporarily dizzy after being pecked!)
+  const dizzyStarsNode = new TransformNode(`pigeon_dizzyStars_${id}`, scene);
+  dizzyStarsNode.parent = headPivot;
+  dizzyStarsNode.position.set(0, 0.21, 0.02);
+
+  const dizzyParts: Mesh[] = [];
+  const dizzyRing = MeshBuilder.CreateTorus(
+    `pigeon_dizzyRing_${id}`,
+    { diameter: 0.31, thickness: 0.012, tessellation: 14 },
+    scene,
+  );
+  dizzyRing.material = bank.dizzyStarMat;
+  dizzyParts.push(dizzyRing);
+
+  for (let s = 0; s < 3; s++) {
+    const ang = (s / 3) * Math.PI * 2;
+    const star = MeshBuilder.CreatePolyhedron(
+      `pigeon_dizzyStar_${s}_${id}`,
+      { type: 1, size: 0.048 },
+      scene,
+    );
+    star.position.set(Math.cos(ang) * 0.16, 0.015, Math.sin(ang) * 0.16);
+    star.material = bank.dizzyStarMat;
+    dizzyParts.push(star);
+  }
+  for (const p of dizzyParts) {
+    p.parent = null;
+    p.computeWorldMatrix(true);
+  }
+  const mergedDizzy = Mesh.MergeMeshes(dizzyParts, true, true, undefined, false, true);
+  if (mergedDizzy) {
+    mergedDizzy.name = `pigeon_dizzyMerged_${id}`;
+    mergedDizzy.parent = dizzyStarsNode;
+    mergedDizzy.isPickable = false;
+  } else {
+    for (const p of dizzyParts) {
+      p.parent = dizzyStarsNode;
+      p.isPickable = false;
+    }
+  }
+  dizzyStarsNode.setEnabled(false);
 
   // 3. Realistic Multi-Segment Sculpted Feathered Wings (merged per shoulder & outer joint!)
   const buildLayeredWing = (
@@ -829,6 +1038,8 @@ export function createPigeonRig(
     root,
     bodyPivot,
     headPivot,
+    agentAccessoriesNode,
+    dizzyStarsNode,
     leftWingShoulder: leftWing.shoulder,
     leftWingOuter: leftWing.outer,
     rightWingShoulder: rightWing.shoulder,
@@ -865,6 +1076,8 @@ export function setPigeonGhostStyle(
   rig.shadowDisc.isVisible = !enabled;
   if (enabled) {
     rig.gunNode.setEnabled(false);
+    rig.agentAccessoriesNode.setEnabled(false);
+    rig.dizzyStarsNode.setEnabled(false);
     rig.glintMesh.isVisible = false;
     rig.muzzleFlashMesh.isVisible = false;
     for (const m of rig.allMeshes) {
@@ -952,6 +1165,9 @@ export function animatePigeonRig(
     recoil: number;
     squashY: number;
     hitFlashActive: boolean;
+    showAgentAccessories?: boolean;
+    dizzyAmount?: number;
+    dizzyTime?: number;
     bank: PigeonMaterialBank;
   },
 ): void {
@@ -976,6 +1192,9 @@ export function animatePigeonRig(
     recoil,
     squashY,
     hitFlashActive,
+    showAgentAccessories = false,
+    dizzyAmount = 0,
+    dizzyTime = 0,
     bank,
   } = params;
 
@@ -1256,6 +1475,23 @@ export function animatePigeonRig(
     }
     rig.gunNode.position.z = 0.26 - recoil * 0.14;
     rig.gunNode.rotation.x = -recoil * 0.52;
+  }
+
+  // Secret-Agent Sunglasses & Handlebar Mustache toggle (visible ONLY when detected as an agent!)
+  const showAccessories = Boolean(showAgentAccessories) && !rig.isGhostStyle;
+  if (rig.agentAccessoriesNode.isEnabled() !== showAccessories) {
+    rig.agentAccessoriesNode.setEnabled(showAccessories);
+  }
+
+  // Orbiting Golden Dizzy Stars + gentle head wobble when temporarily dazed by a bird peck
+  const showDizzy = dizzyAmount > 0.02 && !rig.isGhostStyle;
+  if (rig.dizzyStarsNode.isEnabled() !== showDizzy) {
+    rig.dizzyStarsNode.setEnabled(showDizzy);
+  }
+  if (showDizzy) {
+    rig.dizzyStarsNode.rotation.y = dizzyTime * 5.6;
+    rig.dizzyStarsNode.position.y = 0.21 + Math.sin(dizzyTime * 7.2) * 0.022;
+    rig.headPivot.rotation.z += Math.sin(dizzyTime * 8.5) * 0.22 * dizzyAmount;
   }
 }
 

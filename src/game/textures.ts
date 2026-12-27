@@ -1,4 +1,4 @@
-import { DynamicTexture, Scene, Texture } from '@babylonjs/core';
+import { Constants, DynamicTexture, RawCubeTexture, Scene, Texture } from '@babylonjs/core';
 
 /**
  * Generates crisp procedural canvas textures for Babylon.js matching
@@ -595,4 +595,561 @@ export function createLooseFeatherTexture(scene: Scene): DynamicTexture {
   tex.update();
   return tex;
 }
+
+// ==================== PBR NORMAL, METALLIC-ROUGHNESS & ATMOSPHERIC TEXTURES ====================
+
+/**
+ * Tangent-space normal map for weathered rooftop concrete slabs with recessed expansion joints
+ * and fine surface aggregate micro-relief.
+ */
+export function createConcreteNormalTexture(scene: Scene): DynamicTexture {
+  const size = 256;
+  const tex = new DynamicTexture('concreteNormalTex', { width: size, height: size }, scene, true);
+  const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+
+  // Neutral tangent-space normal (0, 0, 1) -> rgb(128, 128, 255)
+  ctx.fillStyle = 'rgb(128, 128, 255)';
+  ctx.fillRect(0, 0, size, size);
+
+  // Micro-aggregate concrete bumps
+  for (let i = 0; i < 950; i++) {
+    const x = (i * 197 + 13) % size;
+    const y = (i * 311 + 29) % size;
+    const nx = 128 + ((i % 7) - 3) * 8;
+    const ny = 128 + (((i * 3) % 7) - 3) * 8;
+    ctx.fillStyle = `rgb(${nx}, ${ny}, 248)`;
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  // Soft weathered slab undulations
+  for (let i = 0; i < 45; i++) {
+    const cx = (i * 89 + 21) % size;
+    const cy = (i * 149 + 37) % size;
+    const r = 10 + (i % 18);
+    const g = ctx.createRadialGradient(cx - 3, cy - 3, 2, cx, cy, r);
+    g.addColorStop(0, 'rgba(142, 140, 252, 0.35)');
+    g.addColorStop(0.7, 'rgba(116, 118, 250, 0.25)');
+    g.addColorStop(1, 'rgba(128, 128, 255, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Deep beveled expansion joint seams matching createConcreteRoofTexture()
+  const drawSeamH = (y: number) => {
+    ctx.fillStyle = 'rgb(128, 84, 232)';
+    ctx.fillRect(0, y - 2, size, 2);
+    ctx.fillStyle = 'rgb(128, 174, 232)';
+    ctx.fillRect(0, y, size, 2);
+  };
+  const drawSeamV = (x: number) => {
+    ctx.fillStyle = 'rgb(84, 128, 232)';
+    ctx.fillRect(x - 2, 0, 2, size);
+    ctx.fillStyle = 'rgb(174, 128, 232)';
+    ctx.fillRect(x, 0, 2, size);
+  };
+  drawSeamH(2);
+  drawSeamH(128);
+  drawSeamV(2);
+  drawSeamV(128);
+
+  tex.update();
+  tex.wrapU = Texture.WRAP_ADDRESSMODE;
+  tex.wrapV = Texture.WRAP_ADDRESSMODE;
+  tex.uScale = 12;
+  tex.vScale = 10;
+  return tex;
+}
+
+/**
+ * Babylon PBR Metallic-Roughness texture for concrete rooftop (Green = Roughness, Blue = Metallic).
+ * Wet maps automatically get glossy low-roughness puddles and damp streaks catching sky IBL highlights.
+ */
+export function createConcreteMetallicRoughnessTexture(
+  scene: Scene,
+  wetness: number,
+): DynamicTexture {
+  const size = 256;
+  const tex = new DynamicTexture(
+    `concreteMrTex_${Math.round(wetness * 100)}`,
+    { width: size, height: size },
+    scene,
+    true,
+  );
+  const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+
+  // Base roughness scales down as wetness increases (dry concrete ~0.88, soaked ~0.34)
+  const baseRough = Math.round(Math.max(76, Math.min(232, (0.9 - wetness * 0.52) * 255)));
+  const baseMetal = Math.round(8 + wetness * 22);
+  ctx.fillStyle = `rgb(255, ${baseRough}, ${baseMetal})`;
+  ctx.fillRect(0, 0, size, size);
+
+  // Damp drainage streaks & specular micro-puddles (low roughness green channel)
+  const patchCount = 26 + Math.round(wetness * 34);
+  for (let i = 0; i < patchCount; i++) {
+    const cx = (i * 113 + 31) % size;
+    const cy = (i * 179 + 17) % size;
+    const rx = 14 + (i % 26) * (0.7 + wetness * 0.6);
+    const ry = 12 + ((i * 3) % 22) * (0.7 + wetness * 0.6);
+    const wetRough = Math.round(Math.max(22, baseRough * (0.28 + (1 - wetness) * 0.45)));
+    const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, Math.max(rx, ry));
+    grad.addColorStop(0, `rgba(255, ${wetRough}, ${baseMetal + 18}, 0.85)`);
+    grad.addColorStop(0.65, `rgba(255, ${Math.round((wetRough + baseRough) * 0.5)}, ${baseMetal + 8}, 0.45)`);
+    grad.addColorStop(1, `rgba(255, ${baseRough}, ${baseMetal}, 0)`);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, (i % 6) * 0.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Slightly rougher expansion joints
+  ctx.strokeStyle = 'rgb(220, 238, 4)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(1, 1, size - 2, size - 2);
+  ctx.beginPath();
+  ctx.moveTo(128, 0);
+  ctx.lineTo(128, size);
+  ctx.moveTo(0, 128);
+  ctx.lineTo(size, 128);
+  ctx.stroke();
+
+  tex.update();
+  tex.wrapU = Texture.WRAP_ADDRESSMODE;
+  tex.wrapV = Texture.WRAP_ADDRESSMODE;
+  tex.uScale = 12;
+  tex.vScale = 10;
+  return tex;
+}
+
+/**
+ * Tangent-space normal map for brick parapet walls (recessed mortar grooves + raised bricks).
+ */
+export function createBrickNormalTexture(scene: Scene): DynamicTexture {
+  const w = 256;
+  const h = 128;
+  const tex = new DynamicTexture('brickNormalTex', { width: w, height: h }, scene, true);
+  const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+
+  ctx.fillStyle = 'rgb(128, 128, 255)';
+  ctx.fillRect(0, 0, w, h);
+
+  const rows = 8;
+  const cols = 4;
+  const brickH = h / rows;
+  const brickW = w / cols;
+
+  for (let r = 0; r < rows; r++) {
+    const offset = (r % 2) * (brickW * 0.5);
+    for (let c = -1; c <= cols; c++) {
+      const bx = c * brickW + offset + 2;
+      const by = r * brickH + 2;
+      const bw = brickW - 4;
+      const bh = brickH - 3;
+      // Top bevel (+Y normal)
+      ctx.fillStyle = 'rgb(128, 182, 236)';
+      ctx.fillRect(bx, by, bw, 2);
+      // Bottom bevel (-Y normal)
+      ctx.fillStyle = 'rgb(128, 76, 236)';
+      ctx.fillRect(bx, by + bh - 2, bw, 2);
+      // Left bevel (-X normal)
+      ctx.fillStyle = 'rgb(80, 128, 236)';
+      ctx.fillRect(bx, by, 2, bh);
+      // Right bevel (+X normal)
+      ctx.fillStyle = 'rgb(176, 128, 236)';
+      ctx.fillRect(bx + bw - 2, by, 2, bh);
+    }
+  }
+
+  tex.update();
+  tex.wrapU = Texture.WRAP_ADDRESSMODE;
+  tex.wrapV = Texture.WRAP_ADDRESSMODE;
+  tex.uScale = 16;
+  tex.vScale = 1;
+  return tex;
+}
+
+/**
+ * Tangent-space normal map for galvanized HVAC louver slats & frame bolts.
+ */
+export function createHvacNormalTexture(scene: Scene): DynamicTexture {
+  const size = 256;
+  const tex = new DynamicTexture('hvacNormalTex', { width: size, height: size }, scene, true);
+  const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+
+  ctx.fillStyle = 'rgb(128, 128, 255)';
+  ctx.fillRect(0, 0, size, size);
+
+  const slatCount = 14;
+  const slatStep = 224 / slatCount;
+  for (let i = 0; i < slatCount; i++) {
+    const y = 16 + i * slatStep;
+    ctx.fillStyle = 'rgb(128, 188, 232)';
+    ctx.fillRect(18, y + 1, 220, 3);
+    ctx.fillStyle = 'rgb(128, 68, 232)';
+    ctx.fillRect(18, y + slatStep * 0.52, 220, 3);
+  }
+  // Vertical center mullion bevel
+  ctx.fillStyle = 'rgb(84, 128, 236)';
+  ctx.fillRect(123, 16, 2, 224);
+  ctx.fillStyle = 'rgb(172, 128, 236)';
+  ctx.fillRect(131, 16, 2, 224);
+
+  tex.update();
+  return tex;
+}
+
+/**
+ * Babylon PBR Metallic-Roughness texture for HVAC units (metallic galvanized slats & frame, matte dark interior).
+ */
+export function createHvacMetallicRoughnessTexture(scene: Scene): DynamicTexture {
+  const size = 256;
+  const tex = new DynamicTexture('hvacMrTex', { width: size, height: size }, scene, true);
+  const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+
+  // Metallic galvanized outer frame (G=roughness ~0.42, B=metallic ~0.78)
+  ctx.fillStyle = 'rgb(255, 108, 200)';
+  ctx.fillRect(0, 0, size, size);
+
+  // Dark matte interior vent cavity
+  ctx.fillStyle = 'rgb(180, 225, 30)';
+  ctx.fillRect(16, 16, 224, 224);
+
+  const slatCount = 14;
+  const slatStep = 224 / slatCount;
+  for (let i = 0; i < slatCount; i++) {
+    const y = 16 + i * slatStep;
+    ctx.fillStyle = 'rgb(255, 92, 215)';
+    ctx.fillRect(18, y + 2, 220, slatStep * 0.55);
+  }
+  ctx.fillStyle = 'rgb(255, 110, 195)';
+  ctx.fillRect(124, 16, 8, 224);
+
+  tex.update();
+  return tex;
+}
+
+/**
+ * Tangent-space normal map for architectural formwork penthouse concrete walls.
+ */
+export function createPenthouseNormalTexture(scene: Scene): DynamicTexture {
+  const size = 256;
+  const tex = new DynamicTexture('penthouseNormalTex', { width: size, height: size }, scene, true);
+  const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+
+  ctx.fillStyle = 'rgb(128, 128, 255)';
+  ctx.fillRect(0, 0, size, size);
+
+  for (let y = 64; y < size; y += 64) {
+    ctx.fillStyle = 'rgb(128, 86, 236)';
+    ctx.fillRect(0, y - 1, size, 2);
+    ctx.fillStyle = 'rgb(128, 170, 236)';
+    ctx.fillRect(0, y + 1, size, 2);
+  }
+  ctx.fillStyle = 'rgb(86, 128, 236)';
+  ctx.fillRect(127, 0, 2, size);
+  ctx.fillStyle = 'rgb(170, 128, 236)';
+  ctx.fillRect(129, 0, 2, size);
+
+  tex.update();
+  return tex;
+}
+
+/**
+ * Organic rooftop rainwater puddle alpha mask used for planar MirrorTexture reflections.
+ * Higher wetness spreads broader, connected wet pools across the concrete deck.
+ */
+export function createPuddleMaskTexture(scene: Scene, wetness: number): DynamicTexture {
+  const size = 512;
+  const tex = new DynamicTexture(
+    `puddleMask_${Math.round(wetness * 100)}`,
+    { width: size, height: size },
+    scene,
+    true,
+  );
+  const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+  ctx.clearRect(0, 0, size, size);
+
+  // On soaked rainy decks (neon/industrial), add a subtle overall wet film reflection across the roof
+  if (wetness > 0.65) {
+    const filmAlpha = (wetness - 0.6) * 0.42;
+    ctx.fillStyle = `rgba(255, 255, 255, ${filmAlpha.toFixed(3)})`;
+    ctx.fillRect(24, 24, size - 48, size - 48);
+  }
+
+  // Deterministic organic rooftop puddle clusters positioned across walkable open lanes
+  const puddles: Array<[number, number, number, number, number]> = [
+    [256, 330, 88, 56, 0.15],
+    [168, 260, 74, 48, -0.35],
+    [352, 238, 82, 54, 0.28],
+    [244, 152, 92, 52, -0.18],
+    [118, 368, 62, 42, 0.4],
+    [392, 362, 68, 44, -0.25],
+    [136, 134, 66, 46, 0.22],
+    [380, 126, 72, 44, -0.3],
+    [275, 424, 78, 42, 0.1],
+    [220, 242, 64, 48, 0.5],
+  ];
+
+  const scale = 0.72 + wetness * 0.55;
+  const peakAlpha = Math.min(0.92, 0.36 + wetness * 0.58);
+
+  for (const [cx, cy, rx, ry, rot] of puddles) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rot);
+    const maxR = Math.max(rx, ry) * scale;
+    const grad = ctx.createRadialGradient(0, 0, maxR * 0.15, 0, 0, maxR);
+    grad.addColorStop(0, `rgba(255, 255, 255, ${peakAlpha.toFixed(3)})`);
+    grad.addColorStop(0.58, `rgba(255, 255, 255, ${(peakAlpha * 0.72).toFixed(3)})`);
+    grad.addColorStop(0.84, `rgba(255, 255, 255, ${(peakAlpha * 0.22).toFixed(3)})`);
+    grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.scale(rx / Math.max(rx, ry), ry / Math.max(rx, ry));
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, maxR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Softly fade out at outer parapet border so reflections never poke outside walls
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-in';
+  const borderGrad = ctx.createRadialGradient(256, 256, 175, 256, 256, 252);
+  borderGrad.addColorStop(0, 'rgba(255,255,255,1)');
+  borderGrad.addColorStop(0.88, 'rgba(255,255,255,0.92)');
+  borderGrad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = borderGrad;
+  ctx.fillRect(0, 0, size, size);
+  ctx.restore();
+
+  tex.hasAlpha = true;
+  tex.update();
+  return tex;
+}
+
+/**
+ * Window-only emissive map for surrounding skyline buildings so Emissive Bloom makes
+ * lit skyscraper windows glow crisply without washing out the concrete facade walls.
+ */
+export function createCityFacadeEmissiveTexture(
+  scene: Scene,
+  name: string,
+  windowHex: string,
+  cols: number,
+  rows: number,
+  litProbability: number,
+): DynamicTexture {
+  const tex = new DynamicTexture(name, { width: 256, height: 512 }, scene, true);
+  const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, 256, 512);
+
+  const rowH = 512 / rows;
+  const colW = 256 / cols;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const hash = Math.abs(Math.sin(r * 17.31 + c * 31.73 + cols * 7.1)) % 1;
+      if (hash > litProbability) continue;
+      const wx = c * colW + colW * 0.22;
+      const wy = r * rowH + rowH * 0.24;
+      const ww = colW * 0.56;
+      const wh = rowH * 0.52;
+      const brightness = 0.55 + (hash / Math.max(0.05, litProbability)) * 0.45;
+      ctx.globalAlpha = Math.min(1, brightness);
+      ctx.fillStyle = windowHex;
+      ctx.fillRect(wx, wy, ww, wh);
+    }
+  }
+  ctx.globalAlpha = 1;
+  tex.update();
+  return tex;
+}
+
+/**
+ * Soft directional volumetric light-beam gradient texture for sunlit/neon god-rays.
+ */
+export function createVolumetricBeamTexture(scene: Scene): DynamicTexture {
+  const tex = new DynamicTexture('volBeamTex', { width: 128, height: 256 }, scene, true);
+  const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+  ctx.clearRect(0, 0, 128, 256);
+
+  // Horizontal bell curve (soft left/right beam falloff)
+  const hGrad = ctx.createLinearGradient(0, 0, 128, 0);
+  hGrad.addColorStop(0, 'rgba(255,255,255,0)');
+  hGrad.addColorStop(0.25, 'rgba(255,255,255,0.45)');
+  hGrad.addColorStop(0.5, 'rgba(255,255,255,1)');
+  hGrad.addColorStop(0.75, 'rgba(255,255,255,0.45)');
+  hGrad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = hGrad;
+  ctx.fillRect(0, 0, 128, 256);
+
+  // Multiply vertical fade (brightest at upper shaft, fading smoothly toward ground)
+  ctx.globalCompositeOperation = 'destination-in';
+  const vGrad = ctx.createLinearGradient(0, 0, 0, 256);
+  vGrad.addColorStop(0, 'rgba(255,255,255,0)');
+  vGrad.addColorStop(0.22, 'rgba(255,255,255,0.85)');
+  vGrad.addColorStop(0.72, 'rgba(255,255,255,0.45)');
+  vGrad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = vGrad;
+  ctx.fillRect(0, 0, 128, 256);
+  ctx.globalCompositeOperation = 'source-over';
+
+  tex.hasAlpha = true;
+  tex.update();
+  return tex;
+}
+
+/**
+ * Soft billowy cloud/mist radial texture for volumetric urban haze layers.
+ */
+export function createVolumetricMistTexture(scene: Scene): DynamicTexture {
+  const size = 256;
+  const tex = new DynamicTexture('volMistTex', { width: size, height: size }, scene, true);
+  const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+  ctx.clearRect(0, 0, size, size);
+
+  const puffs: Array<[number, number, number, number]> = [
+    [128, 128, 118, 0.55],
+    [88, 118, 72, 0.38],
+    [170, 134, 74, 0.36],
+    [128, 88, 66, 0.32],
+    [124, 168, 68, 0.3],
+  ];
+  for (const [cx, cy, r, a] of puffs) {
+    const g = ctx.createRadialGradient(cx, cy, r * 0.08, cx, cy, r);
+    g.addColorStop(0, `rgba(255,255,255,${a})`);
+    g.addColorStop(0.55, `rgba(255,255,255,${(a * 0.45).toFixed(3)})`);
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  tex.hasAlpha = true;
+  tex.update();
+  return tex;
+}
+
+/**
+ * Crisp concentric water ripple ring texture for raindrops splashing on wet rooftops.
+ */
+export function createRainSplashTexture(scene: Scene): DynamicTexture {
+  const size = 64;
+  const tex = new DynamicTexture('rainSplashTex', { width: size, height: size }, scene, true);
+  const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+  ctx.clearRect(0, 0, size, size);
+
+  ctx.strokeStyle = 'rgba(220, 238, 255, 0.9)';
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.arc(32, 32, 23, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(32, 32, 13, 0, Math.PI * 2);
+  ctx.stroke();
+
+  tex.hasAlpha = true;
+  tex.update();
+  return tex;
+}
+
+/**
+ * Generates a lightweight procedural 32x32x6 Sky/Horizon/Ground IBL CubeTexture
+ * with zero external network assets so Babylon PBRMaterials immediately receive
+ * physically-based metallic & wet specular reflections tailored to each map's sky palette.
+ */
+export function createProceduralSkyEnvTexture(
+  scene: Scene,
+  skyColor: [number, number, number],
+  fogColor: [number, number, number],
+  groundColor: [number, number, number],
+  sunDir: [number, number, number],
+  sunColor: [number, number, number],
+): RawCubeTexture {
+  const size = 32;
+  const sunLen = Math.hypot(sunDir[0], sunDir[1], sunDir[2]) || 1;
+  // Direction TOWARD the sun in the sky
+  const sx = -sunDir[0] / sunLen;
+  const sy = -sunDir[1] / sunLen;
+  const sz = -sunDir[2] / sunLen;
+
+  const faces: Uint8Array[] = [];
+  // Cube face order in Babylon RawCubeTexture: +X, -X, +Y, -Y, +Z, -Z
+  const faceDir = (face: number, u: number, v: number): [number, number, number] => {
+    switch (face) {
+      case 0: return [1, -v, -u];
+      case 1: return [-1, -v, u];
+      case 2: return [u, 1, v];
+      case 3: return [u, -1, -v];
+      case 4: return [u, -v, 1];
+      default: return [-u, -v, -1];
+    }
+  };
+
+  for (let f = 0; f < 6; f++) {
+    const data = new Uint8Array(size * size * 4);
+    for (let y = 0; y < size; y++) {
+      const v = ((y + 0.5) / size) * 2 - 1;
+      for (let x = 0; x < size; x++) {
+        const u = ((x + 0.5) / size) * 2 - 1;
+        const [dx, dy, dz] = faceDir(f, u, v);
+        const invL = 1 / (Math.hypot(dx, dy, dz) || 1);
+        const nx = dx * invL;
+        const ny = dy * invL;
+        const nz = dz * invL;
+
+        let r: number;
+        let g: number;
+        let b: number;
+        if (ny >= 0) {
+          // Horizon fog blending up into zenith sky
+          const t = Math.pow(ny, 0.55);
+          r = fogColor[0] * (1 - t) + skyColor[0] * t;
+          g = fogColor[1] * (1 - t) + skyColor[1] * t;
+          b = fogColor[2] * (1 - t) + skyColor[2] * t;
+        } else {
+          // Horizon blending downward into darker urban street bounce
+          const t = Math.min(1, Math.pow(-ny, 0.5));
+          r = fogColor[0] * (1 - t) + groundColor[0] * t;
+          g = fogColor[1] * (1 - t) + groundColor[1] * t;
+          b = fogColor[2] * (1 - t) + groundColor[2] * t;
+        }
+
+        // Crisp sun highlight lobe for metallic/wet PBR specular reflections
+        const sunDot = Math.max(0, nx * sx + ny * sy + nz * sz);
+        const sunGlow = Math.pow(sunDot, 14) * 0.72 + Math.pow(sunDot, 64) * 0.85;
+        r = Math.min(1, r + sunColor[0] * sunGlow);
+        g = Math.min(1, g + sunColor[1] * sunGlow);
+        b = Math.min(1, b + sunColor[2] * sunGlow);
+
+        const idx = (y * size + x) * 4;
+        data[idx] = Math.round(r * 255);
+        data[idx + 1] = Math.round(g * 255);
+        data[idx + 2] = Math.round(b * 255);
+        data[idx + 3] = 255;
+      }
+    }
+    faces.push(data);
+  }
+
+  const cubeTex = new RawCubeTexture(
+    scene,
+    faces,
+    size,
+    Constants.TEXTUREFORMAT_RGBA,
+    Constants.TEXTURETYPE_UNSIGNED_BYTE,
+    true,
+    false,
+    Texture.TRILINEAR_SAMPLINGMODE,
+  );
+  cubeTex.coordinatesMode = Texture.CUBIC_MODE;
+  return cubeTex;
+}
+
 

@@ -108,6 +108,8 @@ const INITIAL_HUD: HudSnapshot = {
   onOuterBuilding: false,
   rolling: false,
   nearCrumb: false,
+  nearCivilianBird: false,
+  dizzyIntensity: 0,
   activeEmote: null,
   exposure: 0,
   revealed: false,
@@ -872,6 +874,7 @@ export default function App() {
               canTakeCover={hud.canTakeCover}
               rolling={hud.rolling}
               nearCrumb={hud.nearCrumb}
+              nearCivilianBird={hud.nearCivilianBird}
               settings={settings}
               spectatingGhost={hud.spectatingGhost}
               onMoveChange={(x, y) => engineRef.current?.setTouchMove(x, y)}

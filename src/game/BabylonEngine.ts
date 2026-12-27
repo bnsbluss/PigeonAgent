@@ -1,7 +1,11 @@
 import {
   Color3,
+  Color4,
+  ColorCurves,
+  DefaultRenderingPipeline,
   Engine,
   FreeCamera,
+  ImageProcessingConfiguration,
   Matrix,
   Mesh,
   MeshBuilder,
@@ -39,18 +43,28 @@ import type {
 } from './multiplayerTypes';
 import { type MapDefinition, MAPS, getMapDefinition } from './maps';
 import {
+  CIVILIAN_PECK_COOLDOWN_SEC,
+  CIVILIAN_PECK_DETECT_RANGE,
+  CIVILIAN_PECK_DIZZY_SEC,
+  CIVILIAN_PECK_RANGE,
   CRUMB_HEAL_AMOUNT,
   CoverWallInfo,
   MAX_HP,
   MAX_STAMINA,
   OUTER_WORLD_BOUND,
+  PLAYER_PECK_BIRD_RANGE,
   PLAYER_RADIUS,
+  applyCivilianPeckDizziness,
   calculateEliminationPoints,
+  computeCameraUpVector,
+  computeCivilianPeckDamage,
   computeRollVelocity,
   evaluateMatchOutcome,
   findNearbyCoverWall,
+  findPeckableBirdTarget,
   findWirePerchPoint,
   getEliminationCallout,
+  getGraphicsFeatureFlags,
   getMissionConfig,
   getWorldSupportHeightAt,
   hasLineOfSight,
@@ -63,7 +77,9 @@ import {
   resolveRooftopCollision,
   resolveWorldCollision,
   saveBestScore,
+  shouldShowAgentAccessories,
   stepAlongWire,
+  stepCameraDizzyRoll,
   updatePlayerExposure,
 } from './rules';
 import { RooftopWorld, buildRooftopWorld } from './rooftopBuilder';
@@ -135,6 +151,9 @@ interface NpcPigeon {
   squashY: number;
   suspiciousTellTimer: number;
   awareOfPlayer: boolean;
+  peckCooldown: number;
+  dazedTimer: number;
+  peckingPlayerTimer: number;
 }
 
 interface RemotePlayerEntity {
@@ -303,6 +322,12 @@ export class PigeonAgentsEngine {
   private rollVz = 0;
   private rollAxis: 'side_left' | 'side_right' | 'forward' | 'back' = 'forward';
   private nearCrumb = false;
+  private nearCivilianBird = false;
+  private dizzyTimer = 0;
+  private dizzyTime = 0;
+  private camRoll = 0;
+  private postPipeline: DefaultRenderingPipeline | null = null;
+  private visualElapsedSec = 0;
 
   // Settings & overlay guard
   private settings: GameSettings = createDefaultSettings();
@@ -311,6 +336,7 @@ export class PigeonAgentsEngine {
   // Title camera orbit
   private titleAngle = 0.45;
   private ambientCooTimer = 2.5;
+  private ambientRainTimer = 0.5;
 
   // NPCs, Remote Players, Active Bombs & Particle Pool
   private npcs: NpcPigeon[] = [];
@@ -403,10 +429,20 @@ export class PigeonAgentsEngine {
     this.camera.minZ = 0.15;
     this.camera.maxZ = this.isMobileDevice ? 170 : 240;
     this.camera.fov = 0.92;
+    this.camera.updateUpVectorFromRotation = false;
+    this.camera.upVector.set(0, 1, 0);
     this.scene.activeCamera = this.camera;
 
-    // Build sunlit rooftop arena for the active map
-    this.world = buildRooftopWorld(this.scene, this.isSoftwareGl || this.isMobileDevice, this.currentMap);
+    // Build PBR + planar reflections + volumetric fog + rain rooftop arena for the active map
+    this.world = buildRooftopWorld(this.scene, this.isSoftwareGl, this.currentMap, {
+      quality: this.settings.graphicsQuality,
+      isMobile: this.isMobileDevice,
+      isSoftwareGl: this.isSoftwareGl,
+    });
+
+    // Initialize Emissive Bloom + ACES Tone Mapping + Per-Map Color Grading post-process pipeline
+    this.initPostProcessing();
+    this.syncPostProcessing();
 
     // Build shared pigeon materials & player pigeon
     const shadowTex = createContactShadowTexture(this.scene);
@@ -416,6 +452,7 @@ export class PigeonAgentsEngine {
       isPlayer: true,
     });
     this.playerRig.root.position.set(this.px, this.py, this.pz);
+    this.world.registerReflectiveMeshes(this.playerRig.allMeshes);
     if (this.world.shadowGenerator) {
       for (const m of this.playerRig.allMeshes) {
         this.world.shadowGenerator.addShadowCaster(m, false);
@@ -700,8 +737,94 @@ export class PigeonAgentsEngine {
     }
   }
 
+  private initPostProcessing(): void {
+    try {
+      const pipeline = new DefaultRenderingPipeline(
+        'pigeonPostFx',
+        true,
+        this.scene,
+        [this.camera],
+      );
+      pipeline.imageProcessingEnabled = true;
+      pipeline.imageProcessing.toneMappingEnabled = true;
+      pipeline.imageProcessing.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
+      pipeline.imageProcessing.colorCurvesEnabled = true;
+      pipeline.imageProcessing.colorCurves = new ColorCurves();
+      pipeline.imageProcessing.vignetteEnabled = true;
+      pipeline.imageProcessing.vignetteStretch = 0.5;
+      pipeline.imageProcessing.vignetteColor = new Color4(0.02, 0.04, 0.08, 0);
+      this.postPipeline = pipeline;
+    } catch {
+      this.postPipeline = null;
+    }
+  }
+
+  private syncPostProcessing(): void {
+    const flags = getGraphicsFeatureFlags(
+      this.settings.graphicsQuality,
+      this.isMobileDevice,
+      this.isSoftwareGl,
+    );
+    const map = this.currentMap;
+    const grading = map.colorGrading;
+
+    this.world.setPlanarReflectionsEnabled(flags.planarReflections);
+
+    if (!this.postPipeline) {
+      // Fallback scene-level image processing if pipeline unavailable
+      const ip = this.scene.imageProcessingConfiguration;
+      ip.toneMappingEnabled = true;
+      ip.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
+      ip.exposure = grading.exposure;
+      ip.contrast = grading.contrast;
+      return;
+    }
+
+    const p = this.postPipeline;
+    p.samples =
+      this.isMobileDevice || this.isSoftwareGl || this.settings.graphicsQuality === 'low'
+        ? 1
+        : 4;
+    p.fxaaEnabled = this.settings.graphicsQuality !== 'low';
+
+    // Emissive Bloom tuned per map & graphics tier
+    p.bloomEnabled = flags.emissiveBloom;
+    p.bloomThreshold = map.bloomThreshold;
+    p.bloomWeight =
+      this.settings.graphicsQuality === 'high' ? map.bloomWeight : map.bloomWeight * 0.72;
+    p.bloomKernel = this.settings.graphicsQuality === 'high' ? 56 : 36;
+    p.bloomScale = 0.5;
+
+    // ACES Film Tone Mapping + Per-Map Cinematic Color Grading
+    p.imageProcessingEnabled = true;
+    p.imageProcessing.toneMappingEnabled = true;
+    p.imageProcessing.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
+    p.imageProcessing.exposure = grading.exposure;
+    p.imageProcessing.contrast = grading.contrast;
+    p.imageProcessing.vignetteEnabled = true;
+    p.imageProcessing.vignetteWeight = grading.vignetteWeight;
+
+    const curves = p.imageProcessing.colorCurves ?? new ColorCurves();
+    curves.globalHue = grading.globalHue;
+    curves.globalDensity = grading.globalDensity;
+    curves.globalSaturation = grading.globalSaturation;
+    curves.highlightsHue = grading.highlightsHue;
+    curves.highlightsDensity = grading.highlightsDensity;
+    curves.shadowsHue = grading.shadowsHue;
+    curves.shadowsDensity = grading.shadowsDensity;
+    p.imageProcessing.colorCurves = curves;
+    p.imageProcessing.colorCurvesEnabled = flags.colorGrading;
+  }
+
+  private resetCameraRoll(): void {
+    this.camRoll = 0;
+    this.camera.rotation.z = 0;
+    this.camera.upVector.set(0, 1, 0);
+  }
+
   private clearFlock(): void {
     for (const npc of this.npcs) {
+      this.world?.unregisterReflectiveMeshes(npc.rig.allMeshes);
       npc.ghostBeacon?.dispose(false, false);
       npc.rig.dispose();
     }
@@ -710,6 +833,7 @@ export class PigeonAgentsEngine {
 
   private clearRemotePlayers(): void {
     for (const rp of this.remotePlayers.values()) {
+      this.world?.unregisterReflectiveMeshes(rp.rig.allMeshes);
       rp.ghostBeacon.dispose(false, false);
       rp.rig.dispose();
     }
@@ -747,11 +871,13 @@ export class PigeonAgentsEngine {
     this.clearFlock();
     this.world.dispose();
 
-    this.world = buildRooftopWorld(
-      this.scene,
-      this.isSoftwareGl || this.isMobileDevice,
-      this.currentMap,
-    );
+    this.world = buildRooftopWorld(this.scene, this.isSoftwareGl, this.currentMap, {
+      quality: this.settings.graphicsQuality,
+      isMobile: this.isMobileDevice,
+      isSoftwareGl: this.isSoftwareGl,
+    });
+    this.world.registerReflectiveMeshes(this.playerRig.allMeshes);
+    this.syncPostProcessing();
 
     if (this.world.shadowGenerator) {
       for (const m of this.playerRig.allMeshes) {
@@ -774,6 +900,7 @@ export class PigeonAgentsEngine {
     this.playerRig.root.position.set(this.px, this.py, this.pz);
 
     this.spawnFlock();
+    this.syncBodyState();
     this.emitHudSnapshot();
   }
 
@@ -817,6 +944,7 @@ export class PigeonAgentsEngine {
       rig.root.position.set(pt.x, 0, pt.z);
       const yaw = Math.random() * Math.PI * 2;
       rig.root.rotation.y = yaw;
+      this.world.registerReflectiveMeshes(rig.allMeshes);
       if (this.world.shadowGenerator) {
         for (const m of rig.allMeshes) {
           this.world.shadowGenerator.addShadowCaster(m, false);
@@ -866,6 +994,9 @@ export class PigeonAgentsEngine {
         squashY: 1,
         suspiciousTellTimer: 4 + Math.random() * 6,
         awareOfPlayer: false,
+        peckCooldown: 0,
+        dazedTimer: 0,
+        peckingPlayerTimer: 0,
       });
       idCounter++;
     }
@@ -894,6 +1025,7 @@ export class PigeonAgentsEngine {
       rig.root.position.set(pt.x, 0, pt.z);
       const yaw = Math.random() * Math.PI * 2;
       rig.root.rotation.y = yaw;
+      this.world.registerReflectiveMeshes(rig.allMeshes);
       if (this.world.shadowGenerator) {
         for (const m of rig.allMeshes) {
           this.world.shadowGenerator.addShadowCaster(m, false);
@@ -941,6 +1073,9 @@ export class PigeonAgentsEngine {
         squashY: 1,
         suspiciousTellTimer: 99,
         awareOfPlayer: false,
+        peckCooldown: 0,
+        dazedTimer: 0,
+        peckingPlayerTimer: 0,
       });
       idCounter++;
     }
@@ -1036,6 +1171,9 @@ export class PigeonAgentsEngine {
     this.rollTimer = 0;
     this.rollCooldown = 0;
     this.nearCrumb = false;
+    this.nearCivilianBird = false;
+    this.dizzyTimer = 0;
+    this.dizzyTime = 0;
     this.squashY = 1;
     this.keysHeld.clear();
     this.touchMoveX = 0;
@@ -1055,10 +1193,13 @@ export class PigeonAgentsEngine {
     this.playerRig.root.setEnabled(this.settings.povMode !== 'first_person');
 
     // Snap camera immediately behind player facing rooftop center
+    this.resetCameraRoll();
     this.camCurrentPos.set(this.px + 0.45, 1.8, this.pz - 3.6);
     this.camCurrentLook.set(this.px, 0.85, this.pz + 6);
     this.camera.position.copyFrom(this.camCurrentPos);
     this.camera.setTarget(this.camCurrentLook);
+    this.camera.rotation.z = 0;
+    this.camera.upVector.set(0, 1, 0);
     this.camera.fov = (this.settings.fovDegrees * Math.PI) / 180;
 
     this.spawnFlock();
@@ -1108,6 +1249,10 @@ export class PigeonAgentsEngine {
     this.fireHeld = false;
     this.perchedWireIndex = null;
     this.onOuterBuilding = false;
+    this.dizzyTimer = 0;
+    this.dizzyTime = 0;
+    this.resetCameraRoll();
+    this.nearCivilianBird = false;
     this.clearActiveBombs();
     this.keysHeld.clear();
     this.exitPointerLock();
@@ -1181,6 +1326,9 @@ export class PigeonAgentsEngine {
     this.equip = 'disguise';
     this.exposure = 0;
     this.revealed = false;
+    this.dizzyTimer = 0;
+    this.dizzyTime = 0;
+    this.nearCivilianBird = false;
     this.keysHeld.clear();
     this.touchMoveX = 0;
     this.touchMoveY = 0;
@@ -1233,8 +1381,11 @@ export class PigeonAgentsEngine {
         this.py + 0.9,
         this.pz + Math.cos(this.camYaw) * 8,
       );
+      this.resetCameraRoll();
       this.camera.position.copyFrom(this.camCurrentPos);
       this.camera.setTarget(this.camCurrentLook);
+      this.camera.rotation.z = 0;
+      this.camera.upVector.set(0, 1, 0);
       this.showCallout(`Room ${room.code} · Menyamar!`);
     }
 
@@ -1266,6 +1417,7 @@ export class PigeonAgentsEngine {
         });
         rig.root.position.set(p.x, p.y, p.z);
         rig.root.rotation.y = p.yaw;
+        this.world.registerReflectiveMeshes(rig.allMeshes);
         if (this.world.shadowGenerator) {
           for (const m of rig.allMeshes) {
             this.world.shadowGenerator.addShadowCaster(m, false);
@@ -1298,6 +1450,7 @@ export class PigeonAgentsEngine {
 
     for (const [id, rp] of this.remotePlayers.entries()) {
       if (!presentIds.has(id)) {
+        this.world?.unregisterReflectiveMeshes(rp.rig.allMeshes);
         rp.ghostBeacon.dispose(false, false);
         rp.rig.dispose();
         this.remotePlayers.delete(id);
@@ -1497,6 +1650,8 @@ export class PigeonAgentsEngine {
     this.inCover = false;
     this.rolling = false;
     this.perchedWireIndex = null;
+    this.dizzyTimer = 0;
+    this.resetCameraRoll();
 
     // Build glowing 3D ballistic beam from killerPos -> victimPos so player instantly sees where shot came from!
     const kVec = new Vector3(info.killerPos.x, info.killerPos.y + 0.55, info.killerPos.z);
@@ -1556,6 +1711,8 @@ export class PigeonAgentsEngine {
     this.pvy = 0;
     this.pvz = 0;
     this.camPitch = 0.36;
+    this.dizzyTimer = 0;
+    this.resetCameraRoll();
 
     setPigeonGhostStyle(this.playerRig, true, this.bank);
     this.playerRig.root.setEnabled(true);
@@ -1611,6 +1768,7 @@ export class PigeonAgentsEngine {
         next.shadowsEnabled &&
         next.graphicsQuality !== 'low';
     }
+    this.syncPostProcessing();
     if (!next.mouseLockMode && this.pointerLocked) {
       this.exitPointerLock();
     }
@@ -1880,9 +2038,65 @@ export class PigeonAgentsEngine {
     }
 
     if (!ateCrumb) {
-      this.sound.playPeck();
-      if (Math.random() < 0.45) {
-        this.sound.playPigeonCoo(0.06);
+      // Check if a real/civilian or close NPC bird is within beak counter-peck reach!
+      const peckHit =
+        !this.airborne && this.perchedWireIndex === null
+          ? findPeckableBirdTarget({
+              playerX: this.px,
+              playerY: this.py,
+              playerZ: this.pz,
+              playerYaw: this.playerYaw,
+              birds: this.npcs,
+              maxRange: PLAYER_PECK_BIRD_RANGE,
+            })
+          : null;
+
+      if (peckHit) {
+        const target = peckHit.bird;
+        const dx = target.x - this.px;
+        const dz = target.z - this.pz;
+        const dist = Math.max(0.01, Math.hypot(dx, dz));
+        const pushX = dx / dist;
+        const pushZ = dz / dist;
+
+        this.playerYaw = Math.atan2(dx, dz);
+        this.peckTimer = 0.62;
+        this.squashY = 1.18;
+
+        // Shoo & briefly daze the pecked bird without killing or penalizing civilian score!
+        target.vx = pushX * 4.4;
+        target.vz = pushZ * 4.4;
+        target.dazedTimer = target.isAgent ? 1.5 : 2.5;
+        target.peckCooldown = CIVILIAN_PECK_COOLDOWN_SEC + 1.0;
+        target.peckingPlayerTimer = 0;
+        target.activeEmote = null;
+        target.hitFlashTimer = 0.14;
+        target.squashY = 0.78;
+        target.state = 'wander';
+        target.stateTimer = 2.2;
+        const fleeTarget = resolveRooftopCollision(
+          { x: target.x + pushX * 5.2, z: target.z + pushZ * 5.2 },
+          0.45,
+          0,
+          this.currentMap.obstacles,
+          this.currentMap.roofHalfW,
+          this.currentMap.roofHalfD,
+        );
+        target.targetX = fleeTarget.x;
+        target.targetZ = fleeTarget.z;
+
+        this.hitmarkerKey++;
+        this.hitmarkerKill = false;
+        this.sound.playCounterPeckBird();
+        this.spawnFeatherBurst(target.x, target.y + 0.45, target.z, 6);
+        this.showCallout(
+          target.isAgent ? 'PATOK! Agen Lawan Kaget!' : 'PATOK! Burung Asli Kaget!',
+        );
+      } else {
+        this.sound.playPeck();
+        if (Math.random() < 0.45) {
+          this.sound.playPigeonCoo(0.06);
+        }
       }
     }
     this.emitHudSnapshot();
@@ -2364,6 +2578,10 @@ export class PigeonAgentsEngine {
     this.clearRemotePlayers();
     this.clearActiveBombs();
     this.clearFlock();
+    if (this.postPipeline) {
+      this.postPipeline.dispose();
+      this.postPipeline = null;
+    }
     this.world.dispose();
     this.playerRig.dispose();
     this.scene.dispose();
@@ -2936,6 +3154,8 @@ export class PigeonAgentsEngine {
       this.killFeed = this.killFeed.filter((k) => nowMs - k.createdAt < 5000);
     }
 
+    this.visualElapsedSec += dt;
+
     if (this.phase === 'paused' || this.phase === 'gameover') {
       this.updateParticles(dt * 0.25);
       return;
@@ -2945,6 +3165,13 @@ export class PigeonAgentsEngine {
       this.updateTitleTour(dt);
       this.updateNpcs(dt, true);
       this.updateParticles(dt);
+      this.world.updateEffects(
+        dt,
+        this.camera.position.x,
+        this.camera.position.y,
+        this.camera.position.z,
+        this.visualElapsedSec,
+      );
       return;
     }
 
@@ -2982,6 +3209,15 @@ export class PigeonAgentsEngine {
       if (this.ambientCooTimer <= 0) {
         this.ambientCooTimer = 3.5 + Math.random() * 4.5;
         this.sound.playPigeonCoo(0.045);
+      }
+
+      // Subtle ambient rain patter on rainy maps
+      if (this.currentMap.rainIntensity > 0.05) {
+        this.ambientRainTimer -= simDt;
+        if (this.ambientRainTimer <= 0) {
+          this.ambientRainTimer = 0.72 + Math.random() * 0.2;
+          this.sound.playRainPatter(this.currentMap.rainIntensity);
+        }
       }
 
       // Advance Deathcam countdown if active
@@ -3092,6 +3328,15 @@ export class PigeonAgentsEngine {
     } else {
       this.updateCamera(dt);
     }
+
+    // Advance volumetric mist, god-rays, pulsing beacons, 3D rain & puddle splash ripples
+    this.world.updateEffects(
+      dt,
+      this.camera.position.x,
+      this.camera.position.y,
+      this.camera.position.z,
+      this.visualElapsedSec,
+    );
 
     // Throttle React HUD snapshots to ~12 Hz for rock-solid 60fps
     this.hudEmitAccum += dt;
@@ -3262,6 +3507,10 @@ export class PigeonAgentsEngine {
         recoil: rp.recoil,
         squashY: rp.squashY,
         hitFlashActive: rp.hitFlashTimer > 0,
+        showAgentAccessories: shouldShowAgentAccessories(
+          st.revealed || isWeaponSlot(st.equip),
+          isGhost,
+        ),
         bank: this.bank,
       });
     }
@@ -3323,8 +3572,11 @@ export class PigeonAgentsEngine {
     this.camCurrentLook.z += (kz - this.camCurrentLook.z) * damp;
 
     this.camera.fov += (0.68 - this.camera.fov) * (1 - Math.exp(-5 * dt));
+    this.resetCameraRoll();
     this.camera.position.copyFrom(this.camCurrentPos);
     this.camera.setTarget(this.camCurrentLook);
+    this.camera.rotation.z = 0;
+    this.camera.upVector.set(0, 1, 0);
   }
 
   private updateTitleTour(dt: number): void {
@@ -3333,8 +3585,11 @@ export class PigeonAgentsEngine {
     const cx = Math.sin(this.titleAngle) * rad;
     const cz = Math.cos(this.titleAngle) * rad - 1.5;
     const cy = 6.2 + Math.sin(this.titleAngle * 1.4) * 1.1;
+    this.resetCameraRoll();
     this.camera.position.set(cx, cy, cz);
     this.camera.setTarget(new Vector3(-1.5, 1.3, 0.5));
+    this.camera.rotation.z = 0;
+    this.camera.upVector.set(0, 1, 0);
     this.camera.fov = 0.88;
 
     // Keep player pigeon calmly pecking in center-foreground on title screen
@@ -3364,6 +3619,10 @@ export class PigeonAgentsEngine {
       this.playerRig.muzzleFlashMesh.isVisible = false;
     }
     if (this.hitFlashTimer > 0) this.hitFlashTimer -= dt;
+    if (this.dizzyTimer > 0) {
+      this.dizzyTimer = Math.max(0, this.dizzyTimer - dt);
+      this.dizzyTime += dt;
+    }
 
     // Per-weapon reload timer
     if (this.reloading) {
@@ -3442,6 +3701,19 @@ export class PigeonAgentsEngine {
       }
     }
 
+    // Detect close living bird for contextual [E] Patok Burung Asli prompt
+    this.nearCivilianBird =
+      !this.airborne &&
+      this.perchedWireIndex === null &&
+      findPeckableBirdTarget({
+        playerX: this.px,
+        playerY: this.py,
+        playerZ: this.pz,
+        playerYaw: this.playerYaw,
+        birds: this.npcs,
+        maxRange: PLAYER_PECK_BIRD_RANGE,
+      }) !== null;
+
     if (this.rollCooldown > 0) this.rollCooldown = Math.max(0, this.rollCooldown - dt);
     if (this.coverPeekTimer > 0) this.coverPeekTimer = Math.max(0, this.coverPeekTimer - dt);
 
@@ -3495,8 +3767,15 @@ export class PigeonAgentsEngine {
     // Transform local move input into camera-relative world XZ
     const sinY = Math.sin(this.camYaw);
     const cosY = Math.cos(this.camYaw);
-    let desiredVx = (sinY * inputForward + cosY * inputRight) * baseSpeed;
-    let desiredVz = (cosY * inputForward - sinY * inputRight) * baseSpeed;
+    const dizzyRatio = Math.min(1, this.dizzyTimer / CIVILIAN_PECK_DIZZY_SEC);
+    const dizzySwayRight =
+      dizzyRatio > 0.02
+        ? Math.sin(this.dizzyTime * 5.2) * 0.32 * dizzyRatio
+        : 0;
+    const effForward = inputForward;
+    const effRight = inputRight + dizzySwayRight;
+    let desiredVx = (sinY * effForward + cosY * effRight) * baseSpeed;
+    let desiredVz = (cosY * effForward - sinY * effRight) * baseSpeed;
 
     // Handle active Dodge Roll velocity vs Wall Cover sliding vs Normal walk
     if (this.rolling) {
@@ -3792,6 +4071,9 @@ export class PigeonAgentsEngine {
       recoil: this.recoil,
       squashY: this.squashY,
       hitFlashActive: this.hitFlashTimer > 0,
+      showAgentAccessories: shouldShowAgentAccessories(this.revealed, this.spectatingGhost),
+      dizzyAmount: Math.min(1, this.dizzyTimer / CIVILIAN_PECK_DIZZY_SEC),
+      dizzyTime: this.dizzyTime,
       bank: this.bank,
     });
   }
@@ -3829,6 +4111,11 @@ export class PigeonAgentsEngine {
       }
 
       if (npc.hitFlashTimer > 0) npc.hitFlashTimer -= dt;
+      if (npc.peckCooldown > 0) npc.peckCooldown = Math.max(0, npc.peckCooldown - dt);
+      if (npc.dazedTimer > 0) npc.dazedTimer = Math.max(0, npc.dazedTimer - dt);
+      if (npc.peckingPlayerTimer > 0) {
+        npc.peckingPlayerTimer = Math.max(0, npc.peckingPlayerTimer - dt);
+      }
       if (npc.recoil > 0) npc.recoil = Math.max(0, npc.recoil - dt * 6);
       if (npc.muzzleTimer > 0) {
         npc.muzzleTimer -= dt;
@@ -3884,12 +4171,20 @@ export class PigeonAgentsEngine {
         }
       }
 
-      // Behavior State Machine (3 distinct rival archetypes + civilian flock, all performing all 7 emotes!)
+      // Behavior State Machine (3 distinct rival archetypes + territorial real birds when player is exposed!)
       let moveSpeed = 1.6;
       let isPecking = false;
       let isAirborne = false;
 
-      if (npc.state === 'panic_fly') {
+      if (npc.dazedTimer > 0) {
+        // Staggered / startled after being counter-pecked by the player!
+        npc.activeEmote = null;
+        npc.weaponDrawn = false;
+        npc.rig.glintMesh.isVisible = false;
+        npc.vx *= Math.exp(-3.6 * dt);
+        npc.vz *= Math.exp(-3.6 * dt);
+        npc.yaw += 5.4 * dt;
+      } else if (npc.state === 'panic_fly') {
         npc.activeEmote = null;
         isAirborne = true;
         npc.stateTimer -= dt;
@@ -3908,6 +4203,52 @@ export class PigeonAgentsEngine {
           npc.y = 0;
           npc.state = 'wander';
           npc.stateTimer = 2 + Math.random() * 2;
+        }
+      } else if (
+        !titleDemoMode &&
+        !npc.isAgent &&
+        this.revealed &&
+        !this.spectatingGhost &&
+        !this.deathCam &&
+        this.hp > 0 &&
+        Math.abs(this.py - npc.y) <= 1.25 &&
+        distToPlayer <= CIVILIAN_PECK_DETECT_RANGE &&
+        canSeePlayer
+      ) {
+        // Real civilian bird spots an exposed agent nearby -> rushes in & pecks at close range!
+        npc.activeEmote = null;
+        npc.weaponDrawn = false;
+        const toPlayerYaw = Math.atan2(this.px - npc.x, this.pz - npc.z);
+        npc.yaw = toPlayerYaw;
+
+        if (distToPlayer > CIVILIAN_PECK_RANGE * 0.85) {
+          const chaseSpeed = 3.45;
+          npc.vx = Math.sin(toPlayerYaw) * chaseSpeed;
+          npc.vz = Math.cos(toPlayerYaw) * chaseSpeed;
+        } else {
+          npc.vx *= 0.75;
+          npc.vz *= 0.75;
+        }
+
+        if (distToPlayer <= CIVILIAN_PECK_RANGE) {
+          isPecking = true;
+          npc.peckPhase += dt * 1.4;
+          if (npc.peckCooldown <= 0) {
+            npc.peckCooldown = CIVILIAN_PECK_COOLDOWN_SEC;
+            npc.peckingPlayerTimer = 0.45;
+            npc.squashY = 1.2;
+
+            // Peck causes temporary dizziness & light HP scratch!
+            this.dizzyTimer = applyCivilianPeckDizziness(this.dizzyTimer);
+            this.hp = computeCivilianPeckDamage(this.hp);
+            this.damageFlash = Math.max(this.damageFlash, 0.34);
+            this.trauma = Math.max(this.trauma, 0.26);
+            this.hitFlashTimer = 0.12;
+            this.squashY = 0.84;
+            this.spawnFeatherBurst(this.px, this.py + 0.45, this.pz, 5);
+            this.sound.playDizzyPeckHit();
+            this.showCallout('DIPATOK BURUNG ASLI! PUSING!');
+          }
         }
       } else if (npc.isAgent && npc.state === 'alert') {
         npc.activeEmote = null;
@@ -4151,7 +4492,7 @@ export class PigeonAgentsEngine {
         moveSpeedRatio: Math.min(1.2, spd / 2.6),
         airborne: isAirborne,
         wingFlapTime: npc.wingFlapTime,
-        pecking: isPecking,
+        pecking: isPecking || npc.peckingPlayerTimer > 0,
         peckPhase: npc.peckPhase,
         emote: npc.activeEmote,
         emoteTime: npc.emoteElapsed,
@@ -4159,6 +4500,11 @@ export class PigeonAgentsEngine {
         recoil: npc.recoil,
         squashY: npc.squashY,
         hitFlashActive: npc.hitFlashTimer > 0,
+        showAgentAccessories:
+          npc.isAgent &&
+          (npc.state === 'alert' || npc.state === 'combat' || npc.weaponDrawn),
+        dizzyAmount: npc.dazedTimer > 0 ? Math.min(1, npc.dazedTimer / 1.8) : 0,
+        dizzyTime: this.elapsedSec + npc.id,
         bank: this.bank,
       });
     }
@@ -4393,10 +4739,30 @@ export class PigeonAgentsEngine {
       this.camCurrentLook.z += (lookZ - this.camCurrentLook.z) * damp;
     }
 
-    // Decaying trauma^2 camera shake
+    // Decaying trauma^2 camera shake + smooth self-leveling dizzy roll (never gets stuck tilted!)
     const shake = this.trauma * this.trauma * (this.zoomed ? 0.04 : 0.16);
     const sx = shake > 0.001 ? (Math.random() - 0.5) * shake : 0;
     const sy = shake > 0.001 ? (Math.random() - 0.5) * shake : 0;
+    const dizzyActive =
+      this.phase === 'playing' &&
+      !this.deathCam &&
+      !this.spectatingGhost &&
+      !this.zoomed &&
+      this.dizzyTimer > 0.001;
+    const dizzyRatio = dizzyActive
+      ? Math.min(1, this.dizzyTimer / CIVILIAN_PECK_DIZZY_SEC)
+      : 0;
+    const dizzyLookX = dizzyRatio > 0.01 ? Math.sin(this.dizzyTime * 4.2) * 0.36 * dizzyRatio : 0;
+    const dizzyLookY = dizzyRatio > 0.01 ? Math.cos(this.dizzyTime * 5.6) * 0.2 * dizzyRatio : 0;
+
+    this.camRoll = stepCameraDizzyRoll({
+      currentRoll: this.camRoll,
+      dizzyTimer: this.dizzyTimer,
+      dizzyTime: this.dizzyTime,
+      active: dizzyActive,
+      dt,
+    });
+    const up = computeCameraUpVector(this.camYaw, this.camPitch, this.camRoll);
 
     this.camera.position.set(
       this.camCurrentPos.x + sx,
@@ -4404,11 +4770,15 @@ export class PigeonAgentsEngine {
       this.camCurrentPos.z,
     );
     this.tmpVecA.set(
-      this.camCurrentLook.x + sx * 1.4,
-      this.camCurrentLook.y + sy * 1.4,
+      this.camCurrentLook.x + sx * 1.4 + dizzyLookX,
+      this.camCurrentLook.y + sy * 1.4 + dizzyLookY,
       this.camCurrentLook.z,
     );
+    // Keep camera.rotation.z strictly 0 so Babylon TargetCamera never caches a stale tilted upVector;
+    // apply smooth orthonormal rolled upVector directly and return to exact (0, 1, 0) when normal.
     this.camera.setTarget(this.tmpVecA);
+    this.camera.rotation.z = 0;
+    this.camera.upVector.set(up.x, up.y, up.z);
   }
 
   private countAliveRivals(): number {
@@ -4427,6 +4797,8 @@ export class PigeonAgentsEngine {
     this.outcome = outcome;
     this.defeatReason = reason;
     this.zoomed = false;
+    this.dizzyTimer = 0;
+    this.resetCameraRoll();
     this.pendingOutcome = null;
     this.keysHeld.clear();
     this.exitPointerLock();
@@ -4458,6 +4830,10 @@ export class PigeonAgentsEngine {
 
   private syncBodyState(): void {
     document.body.dataset.state = this.phase;
+    document.body.dataset.mapId = this.mapId;
+    document.body.dataset.rainIntensity = this.currentMap.rainIntensity.toFixed(2);
+    document.body.dataset.camRoll = this.camRoll.toFixed(4);
+    document.body.dataset.camUpY = this.camera.upVector.y.toFixed(4);
   }
 
   private computeGhostMarkers(): GhostPlayerMarker[] {
@@ -4578,6 +4954,10 @@ export class PigeonAgentsEngine {
       ? mpAliveHumans + aliveRivals
       : aliveRivals + (this.hp > 0 ? 1 : 0);
 
+    document.body.dataset.camRoll = this.camRoll.toFixed(4);
+    document.body.dataset.camUpY = this.camera.upVector.y.toFixed(4);
+    document.body.dataset.dizzyTimer = this.dizzyTimer.toFixed(2);
+
     this.callbacks.onHudUpdate({
       phase: this.phase,
       outcome: this.outcome,
@@ -4610,6 +4990,8 @@ export class PigeonAgentsEngine {
       onOuterBuilding: this.onOuterBuilding,
       rolling: this.rolling,
       nearCrumb: this.nearCrumb,
+      nearCivilianBird: this.nearCivilianBird,
+      dizzyIntensity: Math.min(1, this.dizzyTimer / CIVILIAN_PECK_DIZZY_SEC),
       exposure: Math.round(this.exposure),
       revealed: this.revealed,
       agentsRemaining,

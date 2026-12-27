@@ -27,6 +27,27 @@ export interface MapDefinition {
   penthouseTintHex: string;
   crateHex: string;
   facadePalettes: Array<[string, string]>; // [wallHex, windowHex]
+  // PBR wetness, volumetric fog, emissive bloom, weather & cinematic color grading
+  wetness: number; // 0..1 surface reflection / puddle intensity
+  rainIntensity: number; // 0 = dry, >0 = active map rainfall (0.35..1.0)
+  fogDensity: number; // Exponential2 volumetric haze density
+  bloomWeight: number;
+  bloomThreshold: number;
+  volumetricLightColor: [number, number, number];
+  volumetricLightAlpha: number;
+  beaconColorHex: string;
+  colorGrading: {
+    exposure: number;
+    contrast: number;
+    vignetteWeight: number;
+    globalHue: number;
+    globalDensity: number;
+    globalSaturation: number;
+    highlightsHue: number;
+    highlightsDensity: number;
+    shadowsHue: number;
+    shadowsDensity: number;
+  };
   obstacles: AabbObstacle[];
   poles: Array<{ x: number; z: number; height: number }>;
   wires: WireSegment[];
@@ -73,6 +94,26 @@ export const MAPS: Record<MapId, MapDefinition> = {
       ['#9ea9b6', '#3d4957'],
       ['#c8c4bc', '#535d67'],
     ],
+    wetness: 0.36,
+    rainIntensity: 0,
+    fogDensity: 0.0048,
+    bloomWeight: 0.28,
+    bloomThreshold: 0.78,
+    volumetricLightColor: [1.0, 0.96, 0.84],
+    volumetricLightAlpha: 0.14,
+    beaconColorHex: '#ef4444',
+    colorGrading: {
+      exposure: 1.06,
+      contrast: 1.12,
+      vignetteWeight: 1.35,
+      globalHue: 210,
+      globalDensity: 4,
+      globalSaturation: 6,
+      highlightsHue: 42,
+      highlightsDensity: 12,
+      shadowsHue: 215,
+      shadowsDensity: 10,
+    },
     obstacles: [
       { id: 'penthouse', kind: 'penthouse', minX: -15.5, maxX: -9.5, minZ: -2.0, maxZ: 5.5, height: 4.2 },
       { id: 'hvac_center_north', kind: 'hvac_large', minX: -1.8, maxX: 2.2, minZ: 5.2, maxZ: 7.4, height: 1.85 },
@@ -151,6 +192,26 @@ export const MAPS: Record<MapId, MapDefinition> = {
       ['#7b6c68', '#2a3340'],
       ['#c29d7a', '#3a4252'],
     ],
+    wetness: 0.58,
+    rainIntensity: 0.4,
+    fogDensity: 0.0062,
+    bloomWeight: 0.4,
+    bloomThreshold: 0.7,
+    volumetricLightColor: [1.0, 0.7, 0.36],
+    volumetricLightAlpha: 0.2,
+    beaconColorHex: '#fb923c',
+    colorGrading: {
+      exposure: 1.08,
+      contrast: 1.16,
+      vignetteWeight: 1.55,
+      globalHue: 28,
+      globalDensity: 12,
+      globalSaturation: 14,
+      highlightsHue: 34,
+      highlightsDensity: 24,
+      shadowsHue: 238,
+      shadowsDensity: 16,
+    },
     obstacles: [
       { id: 'harbor_office', kind: 'penthouse', minX: 9.0, maxX: 15.8, minZ: 1.0, maxZ: 7.5, height: 4.0 },
       { id: 'container_west', kind: 'hvac_large', minX: -14.0, maxX: -7.5, minZ: 3.5, maxZ: 6.4, height: 2.3 },
@@ -221,6 +282,26 @@ export const MAPS: Record<MapId, MapDefinition> = {
       ['#334155', '#38bdf8'],
       ['#1e293b', '#f9a8d4'],
     ],
+    wetness: 0.92,
+    rainIntensity: 0.88,
+    fogDensity: 0.0074,
+    bloomWeight: 0.56,
+    bloomThreshold: 0.58,
+    volumetricLightColor: [0.24, 0.78, 1.0],
+    volumetricLightAlpha: 0.22,
+    beaconColorHex: '#38bdf8',
+    colorGrading: {
+      exposure: 1.14,
+      contrast: 1.2,
+      vignetteWeight: 1.85,
+      globalHue: 218,
+      globalDensity: 14,
+      globalSaturation: 18,
+      highlightsHue: 194,
+      highlightsDensity: 22,
+      shadowsHue: 248,
+      shadowsDensity: 24,
+    },
     obstacles: [
       { id: 'twin_west', kind: 'penthouse', minX: -14.5, maxX: -9.5, minZ: 2.0, maxZ: 7.5, height: 4.5 },
       { id: 'twin_east', kind: 'penthouse', minX: 9.5, maxX: 14.5, minZ: 2.0, maxZ: 7.5, height: 4.5 },
@@ -292,6 +373,26 @@ export const MAPS: Record<MapId, MapDefinition> = {
       ['#64748b', '#1e293b'],
       ['#857f7a', '#374151'],
     ],
+    wetness: 0.84,
+    rainIntensity: 1.0,
+    fogDensity: 0.0088,
+    bloomWeight: 0.38,
+    bloomThreshold: 0.68,
+    volumetricLightColor: [0.74, 0.84, 0.92],
+    volumetricLightAlpha: 0.19,
+    beaconColorHex: '#f59e0b',
+    colorGrading: {
+      exposure: 1.03,
+      contrast: 1.18,
+      vignetteWeight: 1.75,
+      globalHue: 204,
+      globalDensity: 10,
+      globalSaturation: -12,
+      highlightsHue: 40,
+      highlightsDensity: 10,
+      shadowsHue: 208,
+      shadowsDensity: 20,
+    },
     obstacles: [
       { id: 'boiler_house', kind: 'penthouse', minX: -4.5, maxX: 4.5, minZ: 1.5, maxZ: 7.0, height: 4.4 },
       { id: 'silo_w1', kind: 'hvac_tall', minX: -14.8, maxX: -11.8, minZ: 6.2, maxZ: 9.2, height: 2.8 },
@@ -365,6 +466,26 @@ export const MAPS: Record<MapId, MapDefinition> = {
       ['#d6d3d1', '#0ea5e9'],
       ['#e2e8f0', '#475569'],
     ],
+    wetness: 0.3,
+    rainIntensity: 0,
+    fogDensity: 0.0042,
+    bloomWeight: 0.3,
+    bloomThreshold: 0.78,
+    volumetricLightColor: [1.0, 0.98, 0.86],
+    volumetricLightAlpha: 0.15,
+    beaconColorHex: '#34d399',
+    colorGrading: {
+      exposure: 1.05,
+      contrast: 1.1,
+      vignetteWeight: 1.2,
+      globalHue: 162,
+      globalDensity: 6,
+      globalSaturation: 10,
+      highlightsHue: 52,
+      highlightsDensity: 14,
+      shadowsHue: 196,
+      shadowsDensity: 8,
+    },
     obstacles: [
       { id: 'pavilion_n', kind: 'penthouse', minX: -4.2, maxX: 4.2, minZ: 6.5, maxZ: 12.0, height: 3.8 },
       { id: 'planter_w1', kind: 'crate', minX: -13.5, maxX: -7.5, minZ: 1.5, maxZ: 3.6, height: 1.25 },
