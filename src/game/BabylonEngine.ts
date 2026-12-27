@@ -12,6 +12,13 @@ import {
 } from '@babylonjs/core';
 import { SoundEngine } from './audio';
 import {
+  type GamepadEdgeState,
+  createGamepadEdgeState,
+  formatGamepadName,
+  parseGamepadSnapshot,
+  selectPrimaryGamepad,
+} from './gamepadInput';
+import {
   PigeonMaterialBank,
   PigeonRig,
   animatePigeonRig,
@@ -64,6 +71,7 @@ import {
   GameSettings,
   createDefaultSettings,
   isLowMidMobileDevice,
+  isTouchMobileDevice,
 } from './settings';
 import { createContactShadowTexture, createLooseFeatherTexture } from './textures';
 import {
@@ -179,6 +187,7 @@ export interface EngineCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onRunComplete: (summary: RunSummary) => void;
   onMuteChange: (muted: boolean) => void;
+  onToggleEmoteWheel?: () => void;
 }
 
 export class PigeonAgentsEngine {
@@ -323,6 +332,8 @@ export class PigeonAgentsEngine {
   private mpClient: MultiplayerClient | null = null;
   private mpLocalId: string | null = null;
   private mpRoomCode: string | null = null;
+  private mpRoundNumber = 1;
+  private mpTotalRounds = 1;
   private mpFillBots = true;
   private mpStateSendAccum = 0;
 
@@ -339,7 +350,7 @@ export class PigeonAgentsEngine {
   private ghostFollowName: string | null = null;
   private ghostHoverTime = 0;
 
-  // Unified input
+  // Unified input (Keyboard, Mouse Lock, Touch, Xbox USB / Bluetooth Gamepad)
   private keysHeld = new Set<string>();
   private touchMoveX = 0;
   private touchMoveY = 0;
@@ -348,6 +359,14 @@ export class PigeonAgentsEngine {
   private lastMouseX = 0;
   private lastMouseY = 0;
   private hudEmitAccum = 0;
+  private gamepadEdge: GamepadEdgeState = createGamepadEdgeState();
+  private gamepadConnected = false;
+  private gamepadName = '';
+  private gamepadMoveX = 0;
+  private gamepadMoveZ = 0;
+  private gamepadFireHeld = false;
+  private gamepadZoomHeld = false;
+  private gamepadGhostVertical: -1 | 0 | 1 = 0;
 
   // Scratch vectors (zero GC in loop)
   private readonly tmpVecA = new Vector3();
@@ -1114,6 +1133,8 @@ export class PigeonAgentsEngine {
     this.mpClient = client;
     this.mpLocalId = yourId;
     this.mpRoomCode = room.code;
+    this.mpRoundNumber = room.roundNumber;
+    this.mpTotalRounds = room.totalRounds;
     this.mpFillBots = room.fillBots;
     this.difficulty = 'standard';
 
@@ -1225,6 +1246,8 @@ export class PigeonAgentsEngine {
   public syncRemotePlayersFromRoom(room: RoomSnapshot, yourId: string): void {
     this.mpLocalId = yourId;
     this.mpRoomCode = room.code;
+    this.mpRoundNumber = room.roundNumber;
+    this.mpTotalRounds = room.totalRounds;
     this.mpFillBots = room.fillBots;
     this.timeRemainingSec = room.timeRemainingSec;
 
@@ -1588,6 +1611,9 @@ export class PigeonAgentsEngine {
         next.shadowsEnabled &&
         next.graphicsQuality !== 'low';
     }
+    if (!next.mouseLockMode && this.pointerLocked) {
+      this.exitPointerLock();
+    }
     this.emitHudSnapshot();
   }
 
@@ -1782,8 +1808,8 @@ export class PigeonAgentsEngine {
     if (this.keysHeld.has('KeyS') || this.keysHeld.has('ArrowDown')) inputForward -= 1;
     if (this.keysHeld.has('KeyD')) inputRight += 1;
     if (this.keysHeld.has('KeyA')) inputRight -= 1;
-    inputRight += this.touchMoveX;
-    inputForward -= this.touchMoveY;
+    inputRight += this.touchMoveX + this.gamepadMoveX;
+    inputForward -= this.touchMoveY - this.gamepadMoveZ;
 
     const rollVec = computeRollVelocity({
       camYaw: this.camYaw,
@@ -1975,6 +2001,24 @@ export class PigeonAgentsEngine {
 
   // ==================== INPUT LISTENERS ====================
 
+  public requestPointerLock(): void {
+    if (this.phase !== 'playing' || this.menuOverlayOpen) return;
+    if (!this.settings.mouseLockMode || isTouchMobileDevice()) return;
+    try {
+      this.canvas.requestPointerLock?.();
+    } catch {
+      // Ignore browser pointer lock errors
+    }
+  }
+
+  public togglePointerLock(): void {
+    if (this.pointerLocked) {
+      this.exitPointerLock();
+    } else {
+      this.requestPointerLock();
+    }
+  }
+
   private exitPointerLock(): void {
     try {
       if (document.pointerLockElement === this.canvas) {
@@ -1996,6 +2040,16 @@ export class PigeonAgentsEngine {
 
     if (code === 'KeyM') {
       this.toggleMute();
+      return;
+    }
+
+    if (code === 'KeyL' && this.phase === 'playing') {
+      e.preventDefault();
+      if (!this.settings.mouseLockMode) {
+        this.settings = { ...this.settings, mouseLockMode: true };
+      }
+      this.togglePointerLock();
+      this.emitHudSnapshot();
       return;
     }
 
@@ -2074,18 +2128,20 @@ export class PigeonAgentsEngine {
     if (e.button === 0) {
       if (this.pointerLocked) {
         this.setFireHeld(true);
+      } else if (
+        this.settings.mouseLockMode &&
+        !isTouchMobileDevice() &&
+        !this.isSoftwareGl &&
+        window.innerWidth > 900 &&
+        typeof this.canvas.requestPointerLock === 'function'
+      ) {
+        // First click acquires crisp PC Mouse Lock without misfiring a stray bullet
+        this.requestPointerLock();
       } else {
         this.mouseDragging = true;
         this.lastMouseX = e.clientX;
         this.lastMouseY = e.clientY;
         this.setFireHeld(true);
-        if (!this.isSoftwareGl && window.innerWidth > 900) {
-          try {
-            this.canvas.requestPointerLock?.();
-          } catch {
-            // Fallback to drag aiming
-          }
-        }
       }
     }
   };
@@ -2110,7 +2166,9 @@ export class PigeonAgentsEngine {
 
   private onMouseUp = (): void => {
     this.mouseDragging = false;
-    this.fireHeld = false;
+    if (!this.gamepadFireHeld) {
+      this.fireHeld = false;
+    }
   };
 
   private onContextMenu = (e: MouseEvent): void => {
@@ -2124,12 +2182,145 @@ export class PigeonAgentsEngine {
     this.emitHudSnapshot();
   };
 
+  private onGamepadConnected = (e: GamepadEvent): void => {
+    this.gamepadConnected = true;
+    this.gamepadName = formatGamepadName(e.gamepad?.id);
+    this.showCallout(`${this.gamepadName} Terhubung`);
+    this.emitHudSnapshot();
+  };
+
+  private onGamepadDisconnected = (): void => {
+    const pads = typeof navigator !== 'undefined' ? navigator.getGamepads?.() : null;
+    const primary = selectPrimaryGamepad(pads);
+    this.gamepadConnected = Boolean(primary);
+    this.gamepadName = primary ? formatGamepadName(primary.id) : '';
+    if (!primary) {
+      this.gamepadMoveX = 0;
+      this.gamepadMoveZ = 0;
+      this.gamepadGhostVertical = 0;
+      if (this.gamepadFireHeld) {
+        this.gamepadFireHeld = false;
+        this.fireHeld = false;
+      }
+      this.gamepadZoomHeld = false;
+    }
+    this.emitHudSnapshot();
+  };
+
+  private pollGamepad(dt: number): void {
+    if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return;
+    let pads: (Gamepad | null)[] | null = null;
+    try {
+      pads = navigator.getGamepads() as (Gamepad | null)[];
+    } catch {
+      return;
+    }
+    const primary = selectPrimaryGamepad(pads);
+    const snap = parseGamepadSnapshot(primary, this.gamepadEdge);
+
+    if (snap.connected !== this.gamepadConnected || snap.name !== this.gamepadName) {
+      this.gamepadConnected = snap.connected;
+      this.gamepadName = snap.name;
+      this.emitHudSnapshot();
+    }
+
+    if (!snap.connected) {
+      this.gamepadMoveX = 0;
+      this.gamepadMoveZ = 0;
+      this.gamepadGhostVertical = 0;
+      if (this.gamepadFireHeld) {
+        this.gamepadFireHeld = false;
+        this.fireHeld = false;
+      }
+      this.gamepadZoomHeld = false;
+      return;
+    }
+
+    if (snap.pausePressed && (this.phase === 'playing' || this.phase === 'paused')) {
+      this.togglePause();
+      return;
+    }
+
+    if (this.phase !== 'playing' || this.menuOverlayOpen) {
+      this.gamepadMoveX = 0;
+      this.gamepadMoveZ = 0;
+      this.gamepadGhostVertical = 0;
+      return;
+    }
+
+    // Right Stick smooth camera look
+    const lookSpeed = (this.zoomed ? 1.35 : 2.85) * this.settings.aimSensitivity;
+    if (Math.abs(snap.lookX) > 0.001 || Math.abs(snap.lookY) > 0.001) {
+      this.camYaw += snap.lookX * lookSpeed * dt;
+      this.camPitch = Math.max(-0.55, Math.min(0.88, this.camPitch + snap.lookY * lookSpeed * 0.72 * dt));
+    }
+
+    // Left Stick movement
+    this.gamepadMoveX = snap.moveX;
+    this.gamepadMoveZ = snap.moveZ;
+
+    // Deathcam skip with A button
+    if (this.deathCam) {
+      if (snap.jumpPressed) {
+        this.skipDeathCam();
+      }
+      return;
+    }
+
+    // Ghost Bird spectator controls
+    if (this.spectatingGhost) {
+      this.gamepadGhostVertical = snap.ghostAscendHeld ? 1 : snap.ghostDescendHeld ? -1 : 0;
+      if (snap.ghostFocusPressed) {
+        this.cycleGhostFocus();
+      }
+      return;
+    }
+
+    this.gamepadGhostVertical = 0;
+
+    // LT Zoom / Scope hold
+    if (snap.zoomHeld !== this.gamepadZoomHeld) {
+      this.gamepadZoomHeld = snap.zoomHeld;
+      if (snap.zoomHeld && !this.zoomed) {
+        this.toggleBinoculars();
+      } else if (!snap.zoomHeld && this.zoomed) {
+        this.toggleBinoculars();
+      }
+    }
+
+    // RT Fire hold
+    if (snap.fireHeld !== this.gamepadFireHeld) {
+      this.gamepadFireHeld = snap.fireHeld;
+      this.setFireHeld(snap.fireHeld);
+    }
+
+    // Face buttons & bumpers
+    if (snap.jumpPressed) this.triggerJumpFlap();
+    if (snap.rollPressed) this.triggerDodgeRoll();
+    if (snap.peckPressed) this.triggerPeckDisguise();
+    if (snap.coverPressed) this.triggerToggleCover();
+
+    if (snap.prevWeaponPressed || snap.nextWeaponPressed) {
+      const curIdx = WEAPON_ORDER.indexOf(this.activeWeapon);
+      const delta = snap.nextWeaponPressed ? 1 : -1;
+      const nextIdx = (curIdx + delta + WEAPON_ORDER.length) % WEAPON_ORDER.length;
+      this.selectWeapon(WEAPON_ORDER[nextIdx]);
+    }
+
+    if (snap.emotePressed) {
+      this.callbacks.onToggleEmoteWheel?.();
+    }
+  }
+
   private onBlurOrHide = (): void => {
     this.keysHeld.clear();
     this.mouseDragging = false;
     this.fireHeld = false;
+    this.gamepadFireHeld = false;
     this.touchMoveX = 0;
     this.touchMoveY = 0;
+    this.gamepadMoveX = 0;
+    this.gamepadMoveZ = 0;
   };
 
   private onResize = (): void => {
@@ -2145,6 +2336,8 @@ export class PigeonAgentsEngine {
     window.addEventListener('contextmenu', this.onContextMenu);
     window.addEventListener('blur', this.onBlurOrHide);
     window.addEventListener('resize', this.onResize);
+    window.addEventListener('gamepadconnected', this.onGamepadConnected);
+    window.addEventListener('gamepaddisconnected', this.onGamepadDisconnected);
     document.addEventListener('visibilitychange', this.onBlurOrHide);
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
   }
@@ -2162,6 +2355,8 @@ export class PigeonAgentsEngine {
     window.removeEventListener('contextmenu', this.onContextMenu);
     window.removeEventListener('blur', this.onBlurOrHide);
     window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('gamepadconnected', this.onGamepadConnected);
+    window.removeEventListener('gamepaddisconnected', this.onGamepadDisconnected);
     document.removeEventListener('visibilitychange', this.onBlurOrHide);
     document.removeEventListener('pointerlockchange', this.onPointerLockChange);
     this.exitPointerLock();
@@ -2725,6 +2920,8 @@ export class PigeonAgentsEngine {
   // ==================== MAIN SIMULATION TICK ====================
 
   private tick(dt: number): void {
+    this.pollGamepad(dt);
+
     // Visual-only timers always advance in real dt (even during brief hitstop)
     if (this.damageFlash > 0) this.damageFlash = Math.max(0, this.damageFlash - dt * 2.6);
     if (this.trauma > 0) this.trauma = Math.max(0, this.trauma - dt * 2.2);
@@ -2922,10 +3119,10 @@ export class PigeonAgentsEngine {
     if (this.keysHeld.has('KeyS') || this.keysHeld.has('ArrowDown')) inputForward -= 1;
     if (this.keysHeld.has('KeyD')) inputRight += 1;
     if (this.keysHeld.has('KeyA')) inputRight -= 1;
-    inputRight += this.touchMoveX;
-    inputForward -= this.touchMoveY;
+    inputRight += this.touchMoveX + this.gamepadMoveX;
+    inputForward -= this.touchMoveY - this.gamepadMoveZ;
 
-    let verticalInput = this.ghostVerticalTouch;
+    let verticalInput = this.ghostVerticalTouch || this.gamepadGhostVertical;
     if (this.keysHeld.has('Space')) verticalInput = 1;
     if (this.keysHeld.has('ShiftLeft') || this.keysHeld.has('ShiftRight') || this.keysHeld.has('KeyC')) {
       verticalInput = -1;
@@ -3226,8 +3423,8 @@ export class PigeonAgentsEngine {
     if (this.keysHeld.has('KeyD')) inputRight += 1;
     if (this.keysHeld.has('KeyA')) inputRight -= 1;
 
-    inputRight += this.touchMoveX;
-    inputForward -= this.touchMoveY; // screen-up is negative Y
+    inputRight += this.touchMoveX + this.gamepadMoveX;
+    inputForward -= this.touchMoveY - this.gamepadMoveZ; // screen-up is negative Y
 
     // Update edible bread crumb respawns & proximity indicator
     this.nearCrumb = false;
@@ -4434,8 +4631,12 @@ export class PigeonAgentsEngine {
       playerHeadingRad: this.camYaw,
       compassBlips,
       pointerLocked: this.pointerLocked,
+      gamepadConnected: this.gamepadConnected,
+      gamepadName: this.gamepadName,
       isMultiplayer: this.isMultiplayer,
       roomCode: this.mpRoomCode,
+      mpRoundNumber: this.mpRoundNumber,
+      mpTotalRounds: this.mpTotalRounds,
       deathCam: this.deathCam ? { ...this.deathCam } : null,
       spectatingGhost: this.spectatingGhost,
       ghostAltitudeMeters: Math.max(0, Math.round(this.py)),

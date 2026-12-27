@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getEmoteDefinition } from '../game/emotes';
+import type { MultiplayerRoundIntermission } from '../game/multiplayerTypes';
 import { formatMatchTimer } from '../game/rules';
 import type { EquipSlot, HudSnapshot, WeaponId } from '../game/types';
 import { WEAPON_ORDER, WEAPON_SPECS, isWeaponSlot } from '../game/weapons';
@@ -8,12 +9,15 @@ interface GameHudProps {
   hud: HudSnapshot;
   muted: boolean;
   showTouchControls: boolean;
+  mouseLockEnabled?: boolean;
   emoteWheelOpen?: boolean;
+  roundIntermission?: MultiplayerRoundIntermission | null;
   onSelectEquip: (slot: EquipSlot) => void;
   onTogglePause: () => void;
   onToggleMute: () => void;
   onToggleTouchControls: () => void;
   onToggleEmoteWheel?: () => void;
+  onRequestPointerLock?: () => void;
   onSkipDeathCam?: () => void;
   onCycleGhostFocus?: () => void;
   onGhostVerticalChange?: (dir: -1 | 0 | 1) => void;
@@ -76,12 +80,15 @@ export function GameHud({
   hud,
   muted,
   showTouchControls,
+  mouseLockEnabled = false,
   emoteWheelOpen = false,
+  roundIntermission = null,
   onSelectEquip,
   onTogglePause,
   onToggleMute,
   onToggleTouchControls,
   onToggleEmoteWheel,
+  onRequestPointerLock,
   onSkipDeathCam,
   onCycleGhostFocus,
   onGhostVerticalChange,
@@ -374,13 +381,43 @@ export function GameHud({
           <div className="h-6 w-px bg-white/25" aria-hidden="true" />
           <div className="flex flex-col">
             <span className="text-[10px] font-semibold tracking-widest uppercase text-slate-200/75 hud-text-stroke">
-              {hud.isMultiplayer && hud.roomCode ? `Room ${hud.roomCode}` : 'Arena'}
+              {hud.isMultiplayer && hud.roomCode
+                ? `Room ${hud.roomCode}${hud.mpTotalRounds > 1 ? ` · Ronde ${hud.mpRoundNumber}/${hud.mpTotalRounds}` : ''}`
+                : 'Arena'}
             </span>
             <span className="text-xs font-bold text-white/95 hud-text-stroke">
               {hud.mapName}
             </span>
           </div>
         </div>
+        {hud.gamepadConnected && (
+          <div
+            className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-[10px] font-bold text-emerald-200 hud-text-stroke"
+            data-testid="hud-gamepad-badge"
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+            <span>{hud.gamepadName || 'Gamepad'}</span>
+          </div>
+        )}
+        {mouseLockEnabled &&
+          !hud.pointerLocked &&
+          !showTouchControls &&
+          !inDeathCam &&
+          !inGhostMode &&
+          !roundIntermission && (
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="hud-mouse-lock-hint"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onRequestPointerLock?.();
+              }}
+              className="pointer-events-auto hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900/75 hover:bg-slate-800/90 border border-sky-300/45 text-[10px] font-bold text-sky-100 cursor-pointer transition-colors"
+            >
+              <span>Klik / [L] Lock Mouse</span>
+            </button>
+          )}
       </div>
 
       {/* Top-Right: Reference-Faithful Agent Counter + Utility Icons */}
@@ -703,8 +740,55 @@ export function GameHud({
         </div>
       )}
 
+      {/* ==================== MULTIPLAYER ROUND INTERMISSION OVERLAY ==================== */}
+      {roundIntermission && (
+        <div
+          className="fixed inset-0 z-30 flex items-center justify-center p-4 pointer-events-none"
+          style={{ backgroundColor: 'rgba(8, 14, 24, 0.62)' }}
+          data-testid="mp-intermission-overlay"
+        >
+          <div
+            className="w-full max-w-md rounded-2xl p-5 text-white shadow-2xl space-y-3"
+            style={{
+              backgroundColor: 'rgba(16, 26, 40, 0.95)',
+              border: '1.5px solid rgba(251, 191, 36, 0.6)',
+            }}
+          >
+            <div className="text-center">
+              <div className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-amber-300">
+                Ronde {roundIntermission.completedRound} / {roundIntermission.totalRounds} Selesai
+              </div>
+              <div className="font-display text-3xl font-extrabold uppercase text-white mt-0.5">
+                Pemenang: {roundIntermission.roundWinnerName}
+              </div>
+              <div className="text-xs text-sky-200 mt-1">
+                Ronde {roundIntermission.nextRound} / {roundIntermission.totalRounds} dimulai otomatis dalam{' '}
+                <span className="font-mono-num font-bold text-amber-300">
+                  {Math.ceil(roundIntermission.nextRoundInSec)} dtk
+                </span>
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              {roundIntermission.standings.slice(0, 5).map((s, idx) => (
+                <div
+                  key={s.id}
+                  className="px-3 py-1.5 rounded-lg bg-slate-950/70 border border-white/10 flex items-center justify-between text-xs"
+                >
+                  <span className="font-bold text-white truncate">
+                    {idx + 1}. {s.name}
+                  </span>
+                  <span className="font-mono-num font-bold text-amber-300 shrink-0">
+                    {s.roundWins} Menang · {s.kills} Kill
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ==================== GHOST BIRD SPECTATOR HUD ==================== */}
-      {inGhostMode && (
+      {inGhostMode && !roundIntermission && (
         <div
           className="fixed inset-x-0 bottom-3 sm:bottom-4 [@media(max-height:480px)]:bottom-2 [@media(max-height:480px)]:pl-[136px] [@media(max-height:480px)]:pr-2.5 flex justify-center [@media(max-height:480px)]:justify-end px-3 pointer-events-none"
           data-testid="ghost-spectator-hud"

@@ -11,6 +11,8 @@ type SettingsTab = 'hud' | 'graphics' | 'audio' | 'pov';
 interface SettingsModalProps {
   settings: GameSettings;
   showTouchControls: boolean;
+  gamepadConnected?: boolean;
+  gamepadName?: string;
   onUpdateSettings: (next: GameSettings) => void;
   onToggleTouchControls: (enabled: boolean) => void;
   onOpenHudEditor: () => void;
@@ -21,6 +23,8 @@ interface SettingsModalProps {
 export function SettingsModal({
   settings,
   showTouchControls,
+  gamepadConnected = false,
+  gamepadName = '',
   onUpdateSettings,
   onToggleTouchControls,
   onOpenHudEditor,
@@ -114,14 +118,14 @@ export function SettingsModal({
         </div>
 
         {/* Tab Body */}
-        <div className="p-5 sm:p-6 overflow-y-auto space-y-5 flex-1">
+        <div className="p-5 sm:p-6 overflow-y-auto space-y-4 flex-1">
           {tab === 'hud' && (
             <>
               <div className="rounded-xl p-4 bg-slate-900/65 border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <div className="text-sm font-bold text-white">Edit Layout Tombol HUD</div>
                   <p className="text-xs text-slate-300 mt-0.5">
-                    Geser posisi setiap tombol & joystick, atur ukuran, dan atur transparansi langsung di layar.
+                    Geser posisi setiap tombol &amp; joystick, atur ukuran, dan atur transparansi langsung di layar.
                   </p>
                 </div>
                 <button
@@ -132,6 +136,64 @@ export function SettingsModal({
                 >
                   Edit HUD Layout
                 </button>
+              </div>
+
+              {/* PC Mouse Lock Mode Toggle */}
+              <div className="flex items-center justify-between gap-3 rounded-xl px-4 py-3 bg-slate-900/50 border border-white/10">
+                <div>
+                  <div className="text-sm font-semibold text-white">Mode Lock Mouse (PC)</div>
+                  <div className="text-xs text-slate-400">
+                    Klik layar atau tekan [L] untuk mengunci kursor ala FPS, tekan [ESC] untuk melepas
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  data-testid="setting-mouse-lock"
+                  aria-checked={settings.mouseLockMode}
+                  onClick={() => patch({ mouseLockMode: !settings.mouseLockMode })}
+                  className={`w-12 h-7 rounded-full p-1 transition-colors cursor-pointer shrink-0 ${
+                    settings.mouseLockMode ? 'bg-[#3866a8]' : 'bg-slate-700'
+                  }`}
+                >
+                  <div
+                    className={`w-5 h-5 rounded-full bg-white transition-transform ${
+                      settings.mouseLockMode ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {/* External Controller / Gamepad (Xbox USB & Bluetooth) Status Card */}
+              <div
+                className="rounded-xl p-3.5 bg-sky-950/35 border border-sky-400/30 space-y-2"
+                data-testid="setting-gamepad-card"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-sm font-bold text-white">
+                    Controller / Gamepad (Xbox USB &amp; Bluetooth)
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                      gamepadConnected
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                        : 'bg-slate-800/90 text-slate-300 border border-white/15'
+                    }`}
+                  >
+                    {gamepadConnected ? `Aktif: ${gamepadName || 'Gamepad'}` : 'Siap Otomatis'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-300 leading-relaxed">
+                  Colokkan stik Xbox via kabel USB-OTG atau hubungkan gamepad Bluetooth di Android / PC — langsung berfungsi otomatis tanpa instalasi tambahan.
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[10px] font-mono-num text-sky-100/90">
+                  <div className="px-2 py-1 rounded bg-slate-950/60 border border-white/10">L-Stick: Gerak</div>
+                  <div className="px-2 py-1 rounded bg-slate-950/60 border border-white/10">R-Stick: Bidik</div>
+                  <div className="px-2 py-1 rounded bg-slate-950/60 border border-white/10">RT / LT: Tembak / Scope</div>
+                  <div className="px-2 py-1 rounded bg-slate-950/60 border border-white/10">A / B: Terbang / Roll</div>
+                  <div className="px-2 py-1 rounded bg-slate-950/60 border border-white/10">X / Y: Patuk / Cover</div>
+                  <div className="px-2 py-1 rounded bg-slate-950/60 border border-white/10 truncate">LB/RB: Senjata · ↑ Emote</div>
+                </div>
               </div>
 
               <div className="flex items-center justify-between rounded-xl px-4 py-3 bg-slate-900/50 border border-white/10">

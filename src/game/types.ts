@@ -124,9 +124,13 @@ export interface HudSnapshot {
     suspicious: boolean;
   }>;
   pointerLocked: boolean;
+  gamepadConnected: boolean;
+  gamepadName: string;
   // Multiplayer, Deathcam & Ghost Spectator state
   isMultiplayer: boolean;
   roomCode: string | null;
+  mpRoundNumber: number;
+  mpTotalRounds: number;
   deathCam: import('./multiplayerTypes').DeathCamInfo | null;
   spectatingGhost: boolean;
   ghostAltitudeMeters: number;

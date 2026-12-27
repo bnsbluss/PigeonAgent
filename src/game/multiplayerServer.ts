@@ -3,6 +3,7 @@ import type { MapId, Vec3, WeaponId } from './types.ts';
 import {
   type ClientWsMessage,
   type MultiplayerPlayerState,
+  type MultiplayerRoundIntermission,
   type MultiplayerRoundResult,
   type RoomSnapshot,
   type RoomSummaryInfo,
@@ -18,6 +19,16 @@ const MAX_ROOMS = 64;
 const MAX_PLAYERS_PER_ROOM = 8;
 const MATCH_DURATION_SEC = 240;
 const WORLD_CLAMP = 60;
+const MIN_TOTAL_ROUNDS = 1;
+const MAX_TOTAL_ROUNDS = 5;
+const DEFAULT_TOTAL_ROUNDS = 3;
+/**
+ * Grace delay after the lethal shot that decides a round so the victim ALWAYS
+ * watches the full Deathcam replay (even in 1v1!) before the round concludes.
+ */
+export const DEATHCAM_END_DELAY_SEC = 4.2;
+/** Intermission countdown between rounds in a multi-round series (up to 5 rounds). */
+export const ROUND_INTERMISSION_SEC = 4.0;
 
 const SERVER_WEAPON_SPECS: Record<
   WeaponId,
@@ -54,8 +65,14 @@ interface InternalRoom {
   maxPlayers: number;
   fillBots: boolean;
   roundNumber: number;
+  totalRounds: number;
   timeRemainingSec: number;
   matchSeed: number;
+  /** Non-null during the 4.2s Deathcam grace window after the final kill of a round */
+  pendingRoundEndTimerSec: number | null;
+  pendingRoundEndReason: MultiplayerRoundResult['reason'] | null;
+  /** Non-null during the intermission between rounds in a multi-round series */
+  intermissionTimerSec: number | null;
   players: Map<string, InternalPlayer>;
 }
 
@@ -100,7 +117,8 @@ function randomRoomCode(existing: Map<string, InternalRoom>): string {
 
 /**
  * Pure, server-authoritative room & combat state manager.
- * Zero I/O dependencies so every rule is 100% deterministic & unit-testable.
+ * Supports 1–5 round match series, guaranteed 1v1 Deathcam grace delay,
+ * and automatic next-round progression until the final champion is crowned.
  */
 export class MultiplayerRoomManager {
   private rooms = new Map<string, InternalRoom>();
@@ -120,6 +138,7 @@ export class MultiplayerRoomManager {
         hostName: host?.name ?? 'Host',
         fillBots: room.fillBots,
         roundNumber: room.roundNumber,
+        totalRounds: room.totalRounds,
       });
     }
     return out;
@@ -222,9 +241,16 @@ export class MultiplayerRoomManager {
       }
     }
 
-    // If match is active and only 1 alive player remains (and no bot fill), conclude round
     if (room.status === 'playing') {
-      const endBroadcasts = this.checkRoundCompletion(room);
+      // If a player disconnects leaving no opponent in pure PvP, conclude cleanly
+      if (!room.fillBots && room.players.size < 2) {
+        room.pendingRoundEndTimerSec = null;
+        room.pendingRoundEndReason = null;
+        room.intermissionTimerSec = null;
+        broadcasts.push(...this.finishSeries(room, 'aborted'));
+        return broadcasts;
+      }
+      const endBroadcasts = this.checkRoundCompletion(room, false);
       if (endBroadcasts.length > 0) {
         broadcasts.push(...endBroadcasts);
         return broadcasts;
@@ -235,16 +261,40 @@ export class MultiplayerRoomManager {
     return broadcasts;
   }
 
-  public tickRooms(dtSec: number): RoomBroadcast[] {
+  public tickRooms(dtSec: number, nowMs: number = Date.now()): RoomBroadcast[] {
     const broadcasts: RoomBroadcast[] = [];
     for (const room of this.rooms.values()) {
       if (room.status !== 'playing') continue;
+
+      // 1) Multi-round intermission countdown -> auto-launch next round!
+      if (room.intermissionTimerSec !== null) {
+        room.intermissionTimerSec = Math.max(0, room.intermissionTimerSec - dtSec);
+        if (room.intermissionTimerSec <= 0) {
+          room.intermissionTimerSec = null;
+          broadcasts.push(...this.beginRound(room, nowMs));
+        }
+        continue;
+      }
+
+      // 2) Deathcam grace delay (4.2s) after decisive lethal kill so 1v1 victims watch Deathcam!
+      if (room.pendingRoundEndTimerSec !== null) {
+        room.pendingRoundEndTimerSec = Math.max(0, room.pendingRoundEndTimerSec - dtSec);
+        if (room.pendingRoundEndTimerSec <= 0) {
+          const reason = room.pendingRoundEndReason ?? 'last_standing';
+          room.pendingRoundEndTimerSec = null;
+          room.pendingRoundEndReason = null;
+          broadcasts.push(...this.concludeRound(room, reason));
+        }
+        continue;
+      }
+
+      // 3) Regular round timer
       const prevWhole = Math.ceil(room.timeRemainingSec);
       room.timeRemainingSec = Math.max(0, room.timeRemainingSec - dtSec);
       const nextWhole = Math.ceil(room.timeRemainingSec);
 
       if (room.timeRemainingSec <= 0) {
-        broadcasts.push(...this.finishRound(room, 'timeout'));
+        broadcasts.push(...this.concludeRound(room, 'timeout'));
       } else if (nextWhole !== prevWhole) {
         broadcasts.push({
           targetPlayerIds: Array.from(room.players.keys()),
@@ -260,7 +310,6 @@ export class MultiplayerRoomManager {
     msg: Extract<ClientWsMessage, { type: 'room:create' }>,
     nowMs: number,
   ): RoomBroadcast[] {
-    // Leave existing room cleanly first
     const cleanup = this.removePlayer(playerId, false);
     if (this.rooms.size >= MAX_ROOMS) {
       return [
@@ -276,6 +325,9 @@ export class MultiplayerRoomManager {
     const mapId: MapId = isValidMapId(msg.mapId) ? msg.mapId : 'downtown';
     const maxPlayers = Math.round(clampFinite(msg.maxPlayers, 2, MAX_PLAYERS_PER_ROOM, 8));
     const fillBots = typeof msg.fillBots === 'boolean' ? msg.fillBots : true;
+    const totalRounds = Math.round(
+      clampFinite(msg.totalRounds, MIN_TOTAL_ROUNDS, MAX_TOTAL_ROUNDS, DEFAULT_TOTAL_ROUNDS),
+    );
     const name = sanitizeCallsign(msg.name);
 
     const player = this.createPlayerRecord(playerId, name, true, 'alive', 0, nowMs);
@@ -287,8 +339,12 @@ export class MultiplayerRoomManager {
       maxPlayers,
       fillBots,
       roundNumber: 1,
+      totalRounds,
       timeRemainingSec: MATCH_DURATION_SEC,
       matchSeed: Math.floor(Math.random() * 999999),
+      pendingRoundEndTimerSec: null,
+      pendingRoundEndReason: null,
+      intermissionTimerSec: null,
       players: new Map([[playerId, player]]),
     };
 
@@ -330,7 +386,6 @@ export class MultiplayerRoomManager {
 
     const cleanup = this.removePlayer(playerId, false);
     const name = sanitizeCallsign(rawName);
-    // Joining a match already in progress spawns you directly as a flying Ghost Bird spectator!
     const initialRole = room.status === 'playing' ? 'ghost' : 'alive';
     const spawnIdx = room.players.size % SPAWN_RING.length;
     const player = this.createPlayerRecord(playerId, name, false, initialRole, spawnIdx, nowMs);
@@ -373,6 +428,11 @@ export class MultiplayerRoomManager {
         clampFinite(msg.maxPlayers, Math.max(2, room.players.size), MAX_PLAYERS_PER_ROOM, room.maxPlayers),
       );
     }
+    if (msg.totalRounds !== undefined) {
+      room.totalRounds = Math.round(
+        clampFinite(msg.totalRounds, MIN_TOTAL_ROUNDS, MAX_TOTAL_ROUNDS, room.totalRounds),
+      );
+    }
 
     return this.broadcastRoomSnapshot(room);
   }
@@ -400,13 +460,31 @@ export class MultiplayerRoomManager {
       ];
     }
 
+    // Starting a fresh series resets round counter & series scores
+    room.roundNumber = 1;
+    room.pendingRoundEndTimerSec = null;
+    room.pendingRoundEndReason = null;
+    room.intermissionTimerSec = null;
+    for (const p of room.players.values()) {
+      p.kills = 0;
+      p.deaths = 0;
+      p.roundWins = 0;
+    }
+
+    return this.beginRound(room, nowMs);
+  }
+
+  private beginRound(room: InternalRoom, nowMs: number): RoomBroadcast[] {
     room.status = 'playing';
     room.timeRemainingSec = MATCH_DURATION_SEC;
     room.matchSeed = Math.floor(Math.random() * 999999);
+    room.pendingRoundEndTimerSec = null;
+    room.pendingRoundEndReason = null;
+    room.intermissionTimerSec = null;
 
     let idx = 0;
     for (const p of room.players.values()) {
-      const sp = SPAWN_RING[idx % SPAWN_RING.length];
+      const sp = SPAWN_RING[(idx + room.roundNumber - 1) % SPAWN_RING.length];
       p.role = 'alive';
       p.hp = 100;
       p.maxHp = 100;
@@ -448,7 +526,11 @@ export class MultiplayerRoomManager {
     if (room.hostId !== playerId) return [];
 
     room.status = 'lobby';
+    room.roundNumber = 1;
     room.timeRemainingSec = MATCH_DURATION_SEC;
+    room.pendingRoundEndTimerSec = null;
+    room.pendingRoundEndReason = null;
+    room.intermissionTimerSec = null;
     for (const p of room.players.values()) {
       p.role = 'alive';
       p.hp = 100;
@@ -508,6 +590,8 @@ export class MultiplayerRoomManager {
   ): RoomBroadcast[] {
     const room = this.getRoomForPlayer(playerId);
     if (!room || room.status !== 'playing') return [];
+    // Freeze lethal damage once round end / intermission is already queued
+    if (room.pendingRoundEndTimerSec !== null || room.intermissionTimerSec !== null) return [];
     const shooter = room.players.get(playerId);
     if (!shooter || shooter.role !== 'alive' || shooter.hp <= 0) return [];
     if (!isValidWeaponId(msg.weaponId) || msg.weaponId === 'bomb') return [];
@@ -570,6 +654,7 @@ export class MultiplayerRoomManager {
   ): RoomBroadcast[] {
     const room = this.getRoomForPlayer(playerId);
     if (!room || room.status !== 'playing') return [];
+    if (room.pendingRoundEndTimerSec !== null || room.intermissionTimerSec !== null) return [];
     const thrower = room.players.get(playerId);
     if (!thrower || thrower.role !== 'alive' || thrower.hp <= 0) return [];
 
@@ -609,6 +694,7 @@ export class MultiplayerRoomManager {
   ): RoomBroadcast[] {
     const room = this.getRoomForPlayer(playerId);
     if (!room || room.status !== 'playing') return [];
+    if (room.pendingRoundEndTimerSec !== null || room.intermissionTimerSec !== null) return [];
     const attacker = room.players.get(playerId);
     const victim = room.players.get(msg.targetPlayerId);
     if (!attacker || !victim || victim.role !== 'alive' || victim.hp <= 0) return [];
@@ -629,6 +715,7 @@ export class MultiplayerRoomManager {
   ): RoomBroadcast[] {
     const room = this.getRoomForPlayer(playerId);
     if (!room || room.status !== 'playing') return [];
+    if (room.pendingRoundEndTimerSec !== null || room.intermissionTimerSec !== null) return [];
     const victim = room.players.get(playerId);
     if (!victim || victim.role !== 'alive') return [];
 
@@ -637,7 +724,10 @@ export class MultiplayerRoomManager {
     victim.deaths++;
     const killerPos = sanitizeVec3(msg.killerPos, { x: victim.x, y: victim.y + 1, z: victim.z + 6 });
     const victimPos = sanitizeVec3(msg.victimPos, { x: victim.x, y: victim.y, z: victim.z });
-    const dist = Math.max(1, Math.round(Math.hypot(killerPos.x - victimPos.x, killerPos.y - victimPos.y, killerPos.z - victimPos.z)));
+    const dist = Math.max(
+      1,
+      Math.round(Math.hypot(killerPos.x - victimPos.x, killerPos.y - victimPos.y, killerPos.z - victimPos.z)),
+    );
     const aliveCount = this.countAlivePlayers(room);
 
     const broadcasts: RoomBroadcast[] = [
@@ -660,12 +750,8 @@ export class MultiplayerRoomManager {
       },
     ];
 
-    // If all human players are now ghosts, finish the round gracefully!
-    if (aliveCount === 0) {
-      broadcasts.push(...this.finishRound(room, 'last_standing'));
-    } else if (!room.fillBots && aliveCount <= 1 && room.players.size >= 2) {
-      broadcasts.push(...this.finishRound(room, 'last_standing'));
-    }
+    // Defer round end by DEATHCAM_END_DELAY_SEC so Deathcam plays in full even in 1v1!
+    broadcasts.push(...this.checkRoundCompletion(room, true));
     return broadcasts;
   }
 
@@ -736,52 +822,135 @@ export class MultiplayerRoomManager {
         },
       });
 
-      broadcasts.push(...this.checkRoundCompletion(room));
+      // Defer round conclusion by DEATHCAM_END_DELAY_SEC so Deathcam ALWAYS plays even in 1v1!
+      broadcasts.push(...this.checkRoundCompletion(room, true));
     }
 
     return broadcasts;
   }
 
-  private checkRoundCompletion(room: InternalRoom): RoomBroadcast[] {
+  private checkRoundCompletion(room: InternalRoom, allowDeathCamDelay: boolean): RoomBroadcast[] {
+    if (room.pendingRoundEndTimerSec !== null || room.intermissionTimerSec !== null) {
+      return [];
+    }
     const aliveCount = this.countAlivePlayers(room);
-    if (aliveCount === 0) {
-      return this.finishRound(room, 'last_standing');
+    const roundOver =
+      aliveCount === 0 || (!room.fillBots && room.players.size >= 2 && aliveCount <= 1);
+    if (!roundOver) return [];
+
+    if (allowDeathCamDelay) {
+      room.pendingRoundEndTimerSec = DEATHCAM_END_DELAY_SEC;
+      room.pendingRoundEndReason = 'last_standing';
+      return [];
     }
-    // Pure PvP (no bot agents): match ends when 1 human agent remains standing
-    if (!room.fillBots && room.players.size >= 2 && aliveCount <= 1) {
-      return this.finishRound(room, 'last_standing');
-    }
-    return [];
+    return this.concludeRound(room, 'last_standing');
   }
 
-  private finishRound(
+  private concludeRound(
     room: InternalRoom,
     reason: MultiplayerRoundResult['reason'],
+  ): RoomBroadcast[] {
+    // Determine winner of THIS round (last alive standing, tie-broken by kills)
+    const roundStandings = Array.from(room.players.values())
+      .map((p) => ({
+        player: p,
+        alive: p.role === 'alive' && p.hp > 0,
+      }))
+      .sort((a, b) => {
+        if (a.alive !== b.alive) return a.alive ? -1 : 1;
+        if (a.player.kills !== b.player.kills) return b.player.kills - a.player.kills;
+        return b.player.roundWins - a.player.roundWins;
+      });
+
+    const topRound = roundStandings[0] ?? null;
+    const roundWinner =
+      topRound && (topRound.alive || topRound.player.kills > 0) ? topRound.player : null;
+    if (roundWinner) {
+      roundWinner.roundWins++;
+    }
+
+    // Check if more rounds remain in this series (up to 5 rounds)
+    if (room.roundNumber < room.totalRounds && reason !== 'aborted') {
+      const completedRound = room.roundNumber;
+      room.roundNumber++;
+      room.intermissionTimerSec = ROUND_INTERMISSION_SEC;
+
+      const standings = Array.from(room.players.values())
+        .map((p) => ({
+          id: p.id,
+          name: p.name,
+          roundWins: p.roundWins,
+          kills: p.kills,
+        }))
+        .sort((a, b) => {
+          if (a.roundWins !== b.roundWins) return b.roundWins - a.roundWins;
+          return b.kills - a.kills;
+        });
+
+      const intermission: MultiplayerRoundIntermission = {
+        completedRound,
+        totalRounds: room.totalRounds,
+        nextRound: room.roundNumber,
+        roundWinnerId: roundWinner ? roundWinner.id : null,
+        roundWinnerName: roundWinner ? roundWinner.name : 'Agen Bot',
+        nextRoundInSec: ROUND_INTERMISSION_SEC,
+        standings,
+      };
+
+      const snap = this.toSnapshot(room);
+      return [
+        {
+          targetPlayerIds: Array.from(room.players.keys()),
+          message: { type: 'match:round_ended', intermission, room: snap },
+        },
+      ];
+    }
+
+    return this.finishSeries(room, reason, roundWinner?.id ?? null);
+  }
+
+  private finishSeries(
+    room: InternalRoom,
+    reason: MultiplayerRoundResult['reason'],
+    finalRoundWinnerId: string | null = null,
   ): RoomBroadcast[] {
     const standings = Array.from(room.players.values())
       .map((p) => ({
         id: p.id,
         name: p.name,
         kills: p.kills,
+        roundWins: p.roundWins,
         alive: p.role === 'alive' && p.hp > 0,
       }))
       .sort((a, b) => {
+        if (a.roundWins !== b.roundWins) return b.roundWins - a.roundWins;
+        if (finalRoundWinnerId && a.id !== b.id) {
+          if (a.id === finalRoundWinnerId) return -1;
+          if (b.id === finalRoundWinnerId) return 1;
+        }
+        if (a.kills !== b.kills) return b.kills - a.kills;
         if (a.alive !== b.alive) return a.alive ? -1 : 1;
-        return b.kills - a.kills;
+        return 0;
       });
 
-    const winner = standings[0] ?? null;
+    const champion = standings[0] ?? null;
+    const hasWinner = champion && (champion.roundWins > 0 || champion.alive || champion.kills > 0);
     const result: MultiplayerRoundResult = {
-      winnerId: winner && (winner.alive || winner.kills > 0) ? winner.id : null,
-      winnerName: winner && (winner.alive || winner.kills > 0) ? winner.name : 'Agen Bot',
+      winnerId: hasWinner ? champion.id : null,
+      winnerName: hasWinner ? champion.name : 'Agen Bot',
       reason,
       roundNumber: room.roundNumber,
+      totalRounds: room.totalRounds,
+      isSeriesFinal: true,
       standings,
     };
 
     room.status = 'lobby';
-    room.roundNumber++;
+    room.roundNumber = 1;
     room.timeRemainingSec = MATCH_DURATION_SEC;
+    room.pendingRoundEndTimerSec = null;
+    room.pendingRoundEndReason = null;
+    room.intermissionTimerSec = null;
 
     const snap = this.toSnapshot(room);
     return [
@@ -824,6 +993,7 @@ export class MultiplayerRoomManager {
       maxHp: 100,
       kills: 0,
       deaths: 0,
+      roundWins: 0,
       colorVariant: this.nextColorIndex++ % 3,
       x: sp.x,
       y: role === 'ghost' ? 7.5 : 0,
@@ -859,6 +1029,7 @@ export class MultiplayerRoomManager {
       maxHp: p.maxHp,
       kills: p.kills,
       deaths: p.deaths,
+      roundWins: p.roundWins,
       colorVariant: p.colorVariant,
       x: p.x,
       y: p.y,
@@ -891,6 +1062,7 @@ export class MultiplayerRoomManager {
       maxPlayers: room.maxPlayers,
       fillBots: room.fillBots,
       roundNumber: room.roundNumber,
+      totalRounds: room.totalRounds,
       timeRemainingSec: Math.ceil(room.timeRemainingSec),
       matchSeed: room.matchSeed,
       players: Array.from(room.players.values()).map((p) => this.clonePlayer(p)),

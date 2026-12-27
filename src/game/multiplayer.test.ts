@@ -1,10 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_ONLINE_MP_SERVER_URL,
   isPackagedMobileWebView,
   normalizeMultiplayerServerUrl,
+  resolveWebSocketUrl,
 } from './multiplayerClient.ts';
-import { MultiplayerRoomManager } from './multiplayerServer.ts';
+import {
+  DEATHCAM_END_DELAY_SEC,
+  MultiplayerRoomManager,
+  ROUND_INTERMISSION_SEC,
+} from './multiplayerServer.ts';
 import { sanitizeCallsign, sanitizeRoomCode } from './multiplayerTypes.ts';
 
 test('sanitizers strip unsafe control/HTML chars and normalize room codes', () => {
@@ -13,7 +19,7 @@ test('sanitizers strip unsafe control/HTML chars and normalize room codes', () =
   assert.equal(sanitizeRoomCode(' ab-39!z '), 'AB39Z');
 });
 
-test('multiplayer server URL normalizer handles HTTPS, LAN IPs, bare domains, and rejects invalid protocols', () => {
+test('multiplayer server URL normalizer handles HTTPS, LAN IPs, bare domains, rejects 0.0.0.0 and invalid protocols, and defaults Android APK to https://pigeon-agents.ai.studio', () => {
   assert.equal(
     normalizeMultiplayerServerUrl('https://pigeon-agents.run.app'),
     'wss://pigeon-agents.run.app/ws',
@@ -35,6 +41,8 @@ test('multiplayer server URL normalizer handles HTTPS, LAN IPs, bare domains, an
     'wss://my-pigeon-server.onrender.com/ws',
   );
   assert.equal(normalizeMultiplayerServerUrl('javascript:alert(1)'), null);
+  assert.equal(normalizeMultiplayerServerUrl('0.0.0.0'), null);
+  assert.equal(normalizeMultiplayerServerUrl('http://0.0.0.0:3000'), null);
   assert.equal(normalizeMultiplayerServerUrl('   '), null);
 
   assert.equal(
@@ -44,6 +52,27 @@ test('multiplayer server URL normalizer handles HTTPS, LAN IPs, bare domains, an
   assert.equal(
     isPackagedMobileWebView({ protocol: 'http:', hostname: 'localhost', port: '3000' }, false),
     false,
+  );
+  assert.equal(DEFAULT_ONLINE_MP_SERVER_URL, 'https://pigeon-agents.ai.studio');
+  assert.equal(
+    resolveWebSocketUrl(null, { protocol: 'https:', hostname: 'localhost', port: '' }, true),
+    'wss://pigeon-agents.ai.studio/ws',
+  );
+  assert.equal(
+    resolveWebSocketUrl(
+      '0.0.0.0',
+      { protocol: 'http:', hostname: 'localhost', host: 'localhost:3000', port: '3000' },
+      false,
+    ),
+    'ws://localhost:3000/ws',
+  );
+  assert.equal(
+    resolveWebSocketUrl(
+      null,
+      { protocol: 'http:', hostname: 'localhost', host: 'localhost:3000', port: '3000' },
+      false,
+    ),
+    'ws://localhost:3000/ws',
   );
 });
 
@@ -56,18 +85,18 @@ test('room creation, joining, host-only config, and live match start', () => {
     mapId: 'neon_district',
     maxPlayers: 8,
     fillBots: false,
+    totalRounds: 5,
   });
   const snap1 = created.find((b) => b.message.type === 'room:snapshot');
   assert.ok(snap1 && snap1.message.type === 'room:snapshot');
   const code = snap1.message.room.code;
   assert.equal(code.length, 5);
   assert.equal(snap1.message.room.mapId, 'neon_district');
+  assert.equal(snap1.message.room.totalRounds, 5);
 
-  // Solo start without bots is blocked cleanly
   const blocked = mgr.handleMessage('p1', { type: 'match:start' });
   assert.equal(blocked[0]?.message.type, 'room:error');
 
-  // Second player joins room
   const joined = mgr.handleMessage('p2', {
     type: 'room:join',
     code,
@@ -77,18 +106,18 @@ test('room creation, joining, host-only config, and live match start', () => {
   assert.ok(snap2 && snap2.message.type === 'room:snapshot');
   assert.equal(snap2.message.room.players.length, 2);
 
-  // Non-host cannot change map or start match
   const nonHostCfg = mgr.handleMessage('p2', {
     type: 'room:update_config',
     mapId: 'sunset_dock',
+    totalRounds: 2,
   });
   assert.equal(nonHostCfg[0]?.message.type, 'room:error');
 
-  // Host starts match successfully
   const started = mgr.handleMessage('p1', { type: 'match:start' });
   assert.equal(started[0]?.message.type, 'match:started');
   if (started[0]?.message.type === 'match:started') {
     assert.equal(started[0].message.room.status, 'playing');
+    assert.equal(started[0].message.room.totalRounds, 5);
     assert.equal(started[0].message.room.players.every((p) => p.role === 'alive'), true);
   }
 });
@@ -100,13 +129,12 @@ test('mid-match joiner enters directly as floating Ghost Bird spectator', () => 
     name: 'HostBird',
     mapId: 'downtown',
     fillBots: true,
+    totalRounds: 3,
   });
-  const code =
-    c[0]?.message.type === 'room:snapshot' ? c[0].message.room.code : '';
+  const code = c[0]?.message.type === 'room:snapshot' ? c[0].message.room.code : '';
   mgr.handleMessage('p2', { type: 'room:join', code, name: 'RivalTwo' });
   mgr.handleMessage('p1', { type: 'match:start' });
 
-  // Third player joins while round is in progress -> spawns as ghost!
   const midJoin = mgr.handleMessage('p3', {
     type: 'room:join',
     code,
@@ -128,13 +156,13 @@ test('server-authoritative lethal shot emits Deathcam elimination, turns victim 
     name: 'SniperOne',
     mapId: 'sunset_dock',
     fillBots: false,
+    totalRounds: 1,
   });
   const code = c[0]?.message.type === 'room:snapshot' ? c[0].message.room.code : '';
   mgr.handleMessage('p2', { type: 'room:join', code, name: 'TargetTwo' });
   mgr.handleMessage('p3', { type: 'room:join', code, name: 'WatcherThree' });
   mgr.handleMessage('p1', { type: 'match:start' }, 1000);
 
-  // Move p1 to sniper perch position
   mgr.handleMessage(
     'p1',
     {
@@ -160,7 +188,6 @@ test('server-authoritative lethal shot emits Deathcam elimination, turns victim 
     1100,
   );
 
-  // Shot 1 (82 dmg -> leaves p2 at 18 hp)
   const hit1 = mgr.handleMessage(
     'p1',
     {
@@ -177,7 +204,6 @@ test('server-authoritative lethal shot emits Deathcam elimination, turns victim 
   assert.equal(dmg1.message.damage, 82);
   assert.equal(dmg1.message.remainingHp, 18);
 
-  // Shot 2 (lethal!) -> broadcasts elimination with exact killerPos for Deathcam; match stays playing with 2 alive
   const hit2 = mgr.handleMessage(
     'p1',
     {
@@ -198,13 +224,12 @@ test('server-authoritative lethal shot emits Deathcam elimination, turns victim 
   assert.equal(elim.message.killerPos.y, 6.55);
   assert.equal(elim.message.aliveCount, 2);
 
-  // Round is STILL ongoing because p1 & p3 are alive; p2 is now a ghost!
   const snapMid = mgr.getRoomSnapshot(code);
   assert.ok(snapMid);
   assert.equal(snapMid.status, 'playing');
   assert.equal(snapMid.players.find((p) => p.id === 'p2')?.role, 'ghost');
 
-  // Eliminating p3 finishes the round and crowns p1!
+  // Eliminating p3 triggers Deathcam grace delay first, then concludes match after DEATHCAM_END_DELAY_SEC
   mgr.handleMessage(
     'p1',
     {
@@ -227,8 +252,101 @@ test('server-authoritative lethal shot emits Deathcam elimination, turns victim 
     },
     5800,
   );
-  const ended = finalHit.find((b) => b.message.type === 'match:ended');
+  // Immediately after lethal hit: Deathcam elimination event sent, match NOT prematurely ended!
+  assert.ok(finalHit.some((b) => b.message.type === 'player:eliminated'));
+  assert.equal(finalHit.some((b) => b.message.type === 'match:ended'), false);
+
+  // After Deathcam grace window completes, match concludes cleanly and crowns SniperOne
+  const afterDeathCam = mgr.tickRooms(DEATHCAM_END_DELAY_SEC + 0.1, 10200);
+  const ended = afterDeathCam.find((b) => b.message.type === 'match:ended');
   assert.ok(ended && ended.message.type === 'match:ended');
   assert.equal(ended.message.result.winnerId, 'p1');
   assert.equal(ended.message.result.winnerName, 'SniperOne');
+});
+
+test('1v1 multi-round (up to 5 rounds) plays Deathcam every round and crowns final champion after round 5', () => {
+  const mgr = new MultiplayerRoomManager();
+  const c = mgr.handleMessage('p1', {
+    type: 'room:create',
+    name: 'AlphaBird',
+    mapId: 'downtown',
+    fillBots: false,
+    totalRounds: 5,
+  });
+  const code = c[0]?.message.type === 'room:snapshot' ? c[0].message.room.code : '';
+  mgr.handleMessage('p2', { type: 'room:join', code, name: 'BravoBird' });
+  mgr.handleMessage('p1', { type: 'match:start' }, 1000);
+
+  let clock = 2000;
+  // Rounds 1..4: Alpha wins 3, Bravo wins 1; round 5: Alpha wins 4th -> Alpha is Series Champion
+  const roundWinners: Array<['p1' | 'p2', 'p1' | 'p2']> = [
+    ['p1', 'p2'],
+    ['p2', 'p1'],
+    ['p1', 'p2'],
+    ['p1', 'p2'],
+    ['p1', 'p2'],
+  ];
+
+  let finalEndedMsg: Extract<import('./multiplayerTypes.ts').ServerWsMessage, { type: 'match:ended' }> | null = null;
+
+  for (let r = 0; r < roundWinners.length; r++) {
+    const [shooter, victim] = roundWinners[r];
+    mgr.handleMessage(
+      shooter,
+      {
+        type: 'player:shoot',
+        weaponId: 'sniper',
+        origin: { x: 0, y: 1, z: 0 },
+        target: { x: 5, y: 1, z: 0 },
+        hitPlayerId: victim,
+      },
+      clock,
+    );
+    clock += 1200;
+    const lethal = mgr.handleMessage(
+      shooter,
+      {
+        type: 'player:shoot',
+        weaponId: 'sniper',
+        origin: { x: 0, y: 1, z: 0 },
+        target: { x: 5, y: 1, z: 0 },
+        hitPlayerId: victim,
+      },
+      clock,
+    );
+    // In 1v1, Deathcam elimination fires immediately and match does NOT end immediately!
+    assert.ok(lethal.some((b) => b.message.type === 'player:eliminated'));
+    assert.equal(lethal.some((b) => b.message.type === 'match:ended'), false);
+    assert.equal(lethal.some((b) => b.message.type === 'match:round_ended'), false);
+
+    // Advance past Deathcam grace window
+    clock += 4500;
+    const postDeathCam = mgr.tickRooms(DEATHCAM_END_DELAY_SEC + 0.1, clock);
+    if (r < 4) {
+      const roundEnded = postDeathCam.find((b) => b.message.type === 'match:round_ended');
+      assert.ok(roundEnded && roundEnded.message.type === 'match:round_ended');
+      assert.equal(roundEnded.message.intermission.completedRound, r + 1);
+      assert.equal(roundEnded.message.intermission.nextRound, r + 2);
+      assert.equal(roundEnded.message.intermission.totalRounds, 5);
+
+      // Advance past intermission -> next round starts automatically!
+      clock += 4200;
+      const nextStarted = mgr.tickRooms(ROUND_INTERMISSION_SEC + 0.1, clock);
+      const startedEv = nextStarted.find((b) => b.message.type === 'match:started');
+      assert.ok(startedEv && startedEv.message.type === 'match:started');
+      assert.equal(startedEv.message.room.roundNumber, r + 2);
+    } else {
+      const endedEv = postDeathCam.find((b) => b.message.type === 'match:ended');
+      assert.ok(endedEv && endedEv.message.type === 'match:ended');
+      finalEndedMsg = endedEv.message;
+    }
+  }
+
+  assert.ok(finalEndedMsg);
+  assert.equal(finalEndedMsg.result.isSeriesFinal, true);
+  assert.equal(finalEndedMsg.result.totalRounds, 5);
+  assert.equal(finalEndedMsg.result.winnerId, 'p1');
+  assert.equal(finalEndedMsg.result.winnerName, 'AlphaBird');
+  assert.equal(finalEndedMsg.result.standings[0]?.roundWins, 4);
+  assert.equal(finalEndedMsg.result.standings[1]?.roundWins, 1);
 });

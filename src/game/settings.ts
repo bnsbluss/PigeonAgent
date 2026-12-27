@@ -39,6 +39,7 @@ export interface GameSettings {
   fovDegrees: number; // 48 .. 92
   povMode: CameraPovMode;
   aimSensitivity: number; // 0.4 .. 2.0
+  mouseLockMode: boolean; // PC Pointer Lock mode
 
   // HUD Touch Layout
   hudGlobalScale: number; // 0.7 .. 1.35
@@ -88,17 +89,23 @@ export function createDefaultHudTransforms(): Record<HudControlId, HudButtonTran
   };
 }
 
-export function isLowMidMobileDevice(): boolean {
+export function isTouchMobileDevice(): boolean {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
   const isMobileUa = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
   const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+  return isMobileUa || coarse;
+}
+
+export function isLowMidMobileDevice(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
   const cores = typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : 8;
-  return isMobileUa || coarse || cores <= 4;
+  return isTouchMobileDevice() || cores <= 4;
 }
 
 export function createDefaultSettings(): GameSettings {
   const mobile = isLowMidMobileDevice();
+  const touchMobile = isTouchMobileDevice();
   return {
     graphicsQuality: mobile ? 'medium' : 'high',
     shadowsEnabled: !mobile,
@@ -110,6 +117,7 @@ export function createDefaultSettings(): GameSettings {
     fovDegrees: 56,
     povMode: 'third_person',
     aimSensitivity: 1.0,
+    mouseLockMode: !touchMobile,
     hudGlobalScale: 1.0,
     hudGlobalOpacity: 0.92,
     hudTransforms: createDefaultHudTransforms(),
@@ -166,6 +174,7 @@ export function sanitizeSettings(raw: Partial<GameSettings> | null | undefined):
     fovDegrees: Math.round(clamp(Number(raw.fovDegrees ?? def.fovDegrees), 48, 92)),
     povMode,
     aimSensitivity: clamp(Number(raw.aimSensitivity ?? def.aimSensitivity), 0.4, 2.0),
+    mouseLockMode: typeof raw.mouseLockMode === 'boolean' ? raw.mouseLockMode : def.mouseLockMode,
     hudGlobalScale: clamp(Number(raw.hudGlobalScale ?? def.hudGlobalScale), 0.7, 1.35),
     hudGlobalOpacity: clamp(Number(raw.hudGlobalOpacity ?? def.hudGlobalOpacity), 0.25, 1.0),
     hudTransforms: transforms,

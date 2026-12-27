@@ -11,6 +11,7 @@ export interface MultiplayerPlayerState {
   maxHp: number;
   kills: number;
   deaths: number;
+  roundWins: number;
   colorVariant: number;
   x: number;
   y: number;
@@ -42,6 +43,7 @@ export interface RoomSummaryInfo {
   hostName: string;
   fillBots: boolean;
   roundNumber: number;
+  totalRounds: number;
 }
 
 export interface RoomSnapshot {
@@ -52,6 +54,7 @@ export interface RoomSnapshot {
   maxPlayers: number;
   fillBots: boolean;
   roundNumber: number;
+  totalRounds: number;
   timeRemainingSec: number;
   matchSeed: number;
   players: MultiplayerPlayerState[];
@@ -84,15 +87,33 @@ export interface GhostPlayerMarker {
   inFront: boolean;
 }
 
+export interface MultiplayerRoundIntermission {
+  completedRound: number;
+  totalRounds: number;
+  nextRound: number;
+  roundWinnerId: string | null;
+  roundWinnerName: string;
+  nextRoundInSec: number;
+  standings: Array<{
+    id: string;
+    name: string;
+    roundWins: number;
+    kills: number;
+  }>;
+}
+
 export interface MultiplayerRoundResult {
   winnerId: string | null;
   winnerName: string;
   reason: 'last_standing' | 'timeout' | 'aborted';
   roundNumber: number;
+  totalRounds: number;
+  isSeriesFinal: boolean;
   standings: Array<{
     id: string;
     name: string;
     kills: number;
+    roundWins: number;
     alive: boolean;
   }>;
 }
@@ -122,6 +143,7 @@ export type ClientWsMessage =
       mapId: MapId;
       maxPlayers?: number;
       fillBots?: boolean;
+      totalRounds?: number;
     }
   | {
       type: 'room:join';
@@ -134,6 +156,7 @@ export type ClientWsMessage =
       mapId?: MapId;
       fillBots?: boolean;
       maxPlayers?: number;
+      totalRounds?: number;
     }
   | { type: 'match:start' }
   | { type: 'match:return_lobby' }
@@ -198,6 +221,11 @@ export type ServerWsMessage =
   | { type: 'room:left' }
   | { type: 'room:error'; message: string }
   | { type: 'match:started'; room: RoomSnapshot }
+  | {
+      type: 'match:round_ended';
+      intermission: MultiplayerRoundIntermission;
+      room: RoomSnapshot;
+    }
   | {
       type: 'player:state_broadcast';
       player: MultiplayerPlayerState;

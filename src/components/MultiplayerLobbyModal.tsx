@@ -8,23 +8,22 @@ import type {
 } from '../game/multiplayerTypes';
 import type { MapId } from '../game/types';
 
+const ROUND_OPTIONS = [1, 2, 3, 4, 5] as const;
+
 interface MultiplayerLobbyModalProps {
   connectionStatus: MpConnectionStatus;
   callsign: string;
-  serverUrl: string;
-  isAndroidApp: boolean;
   rooms: RoomSummaryInfo[];
   activeRoom: RoomSnapshot | null;
   localPlayerId: string | null;
   roundResult: MultiplayerRoundResult | null;
   errorMessage: string | null;
   onCallsignChange: (name: string) => void;
-  onSaveServerUrl: (url: string) => void;
   onRefreshRooms: () => void;
-  onCreateRoom: (mapId: MapId, fillBots: boolean) => void;
+  onCreateRoom: (mapId: MapId, fillBots: boolean, totalRounds: number) => void;
   onJoinRoom: (code: string) => void;
   onLeaveRoom: () => void;
-  onUpdateConfig: (cfg: { mapId?: MapId; fillBots?: boolean }) => void;
+  onUpdateConfig: (cfg: { mapId?: MapId; fillBots?: boolean; totalRounds?: number }) => void;
   onStartMatch: () => void;
   onDismissRoundResult: () => void;
   onClose: () => void;
@@ -33,15 +32,12 @@ interface MultiplayerLobbyModalProps {
 export function MultiplayerLobbyModal({
   connectionStatus,
   callsign,
-  serverUrl,
-  isAndroidApp,
   rooms,
   activeRoom,
   localPlayerId,
   roundResult,
   errorMessage,
   onCallsignChange,
-  onSaveServerUrl,
   onRefreshRooms,
   onCreateRoom,
   onJoinRoom,
@@ -53,12 +49,9 @@ export function MultiplayerLobbyModal({
 }: MultiplayerLobbyModalProps) {
   const [selectedMap, setSelectedMap] = useState<MapId>(activeRoom?.mapId ?? 'downtown');
   const [fillBots, setFillBots] = useState<boolean>(activeRoom?.fillBots ?? true);
+  const [totalRounds, setTotalRounds] = useState<number>(activeRoom?.totalRounds ?? 3);
   const [joinCode, setJoinCode] = useState('');
   const [copied, setCopied] = useState(false);
-  const [serverDraft, setServerDraft] = useState(serverUrl);
-  const [showServerPanel, setShowServerPanel] = useState<boolean>(
-    isAndroidApp || connectionStatus === 'no_server',
-  );
 
   const isHost = Boolean(activeRoom && localPlayerId && activeRoom.hostId === localPlayerId);
 
@@ -95,7 +88,7 @@ export function MultiplayerLobbyModal({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">
-                Online Multiplayer · 2–8 Pemain
+                Online Multiplayer · 2–8 Pemain · 1–5 Ronde
               </span>
               <span
                 className={`inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
@@ -117,22 +110,10 @@ export function MultiplayerLobbyModal({
                 />
                 {connectionStatus === 'connected'
                   ? 'Terhubung'
-                  : connectionStatus === 'no_server'
-                    ? 'Atur Server'
-                    : connectionStatus === 'disconnected'
-                      ? 'Terputus'
-                      : 'Menyambung...'}
+                  : connectionStatus === 'disconnected'
+                    ? 'Menyambung Ulang...'
+                    : 'Menyambung...'}
               </span>
-              {!activeRoom && (
-                <button
-                  type="button"
-                  data-testid="mp-toggle-server-btn"
-                  onClick={() => setShowServerPanel((prev) => !prev)}
-                  className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-800/90 hover:bg-slate-700 text-sky-200 border border-white/15 cursor-pointer"
-                >
-                  Server
-                </button>
-              )}
             </div>
             <h2 className="font-display text-2xl sm:text-3xl [@media(max-height:480px)]:text-xl font-extrabold uppercase tracking-wide text-white leading-tight">
               {activeRoom ? `Lobi Room · ${activeRoom.code}` : 'Lobi Multiplayer Merpati'}
@@ -141,6 +122,7 @@ export function MultiplayerLobbyModal({
 
           <button
             type="button"
+            data-testid="mp-close-btn"
             onClick={activeRoom ? onLeaveRoom : onClose}
             aria-label={activeRoom ? 'Keluar Room' : 'Tutup Multiplayer'}
             className="w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer border border-white/15 shrink-0"
@@ -163,19 +145,21 @@ export function MultiplayerLobbyModal({
 
         {/* Body */}
         <div className="p-4 sm:p-5 [@media(max-height:480px)]:p-2.5 overflow-y-auto space-y-3.5 [@media(max-height:480px)]:space-y-2">
-          {/* Round Result Banner (when returning from a completed MP round) */}
+          {/* Final Series Champion / Round Result Banner */}
           {roundResult && (
             <div
-              className="rounded-xl p-3.5 bg-gradient-to-r from-emerald-950/70 to-slate-900/90 border border-emerald-400/40"
+              className="rounded-xl p-3.5 bg-gradient-to-r from-amber-950/65 via-emerald-950/60 to-slate-900/90 border border-amber-400/45"
               data-testid="mp-round-result"
             >
               <div className="flex items-center justify-between gap-2 mb-2">
                 <div>
-                  <div className="text-[10px] font-bold uppercase tracking-widest text-emerald-300">
-                    Ronde #{roundResult.roundNumber} Selesai
+                  <div className="text-[10px] font-bold uppercase tracking-widest text-amber-300">
+                    {roundResult.totalRounds > 1
+                      ? `Seri ${roundResult.totalRounds} Ronde Selesai · Juara Akhir`
+                      : `Ronde #${roundResult.roundNumber} Selesai`}
                   </div>
                   <div className="font-display text-2xl font-extrabold uppercase text-white">
-                    Pemenang: {roundResult.winnerName}
+                    Juara: {roundResult.winnerName}
                   </div>
                 </div>
                 <button
@@ -190,13 +174,17 @@ export function MultiplayerLobbyModal({
                 {roundResult.standings.map((s, idx) => (
                   <div
                     key={s.id}
-                    className="px-2.5 py-1.5 rounded-lg bg-slate-950/60 border border-white/10 flex items-center justify-between"
+                    className={`px-2.5 py-1.5 rounded-lg border flex items-center justify-between ${
+                      idx === 0
+                        ? 'bg-amber-500/15 border-amber-400/45'
+                        : 'bg-slate-950/60 border-white/10'
+                    }`}
                   >
                     <span className="truncate font-semibold text-white">
                       {idx + 1}. {s.name}
                     </span>
-                    <span className="font-mono-num text-amber-300 font-bold ml-1">
-                      {s.kills}K
+                    <span className="font-mono-num text-amber-300 font-bold ml-1 shrink-0">
+                      {s.roundWins}W · {s.kills}K
                     </span>
                   </div>
                 ))}
@@ -207,49 +195,6 @@ export function MultiplayerLobbyModal({
           {!activeRoom ? (
             /* ==================== BROWSE / CREATE / JOIN VIEW ==================== */
             <div className="space-y-3.5 [@media(max-height:480px)]:space-y-2">
-              {/* Server Multiplayer URL Config (auto-shown on Android APK or when disconnected) */}
-              {(showServerPanel ||
-                connectionStatus === 'no_server' ||
-                connectionStatus === 'disconnected') && (
-                <div
-                  className="rounded-xl p-3 [@media(max-height:480px)]:p-2 bg-sky-950/55 border border-sky-400/35 space-y-2"
-                  data-testid="mp-server-panel"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-1">
-                    <label
-                      htmlFor="mp-server-url"
-                      className="text-[11px] font-bold uppercase tracking-wider text-sky-200"
-                    >
-                      Alamat Server Multiplayer Online / LAN
-                    </label>
-                    <span className="text-[10px] text-slate-300">
-                      {connectionStatus === 'no_server'
-                        ? 'APK Android butuh alamat server online (Cloud Run / Publish) atau IP LAN'
-                        : 'Kosongkan untuk pakai server bawaan web'}
-                    </span>
-                  </div>
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <input
-                      id="mp-server-url"
-                      type="text"
-                      value={serverDraft}
-                      onChange={(e) => setServerDraft(e.target.value)}
-                      placeholder="Contoh: https://pigeon-agents-xxx.run.app atau 192.168.1.5:3000"
-                      data-testid="mp-server-url-input"
-                      className="flex-1 px-3 py-1.5 rounded-lg bg-slate-950/85 border border-white/15 text-xs font-mono-num text-white outline-none focus:border-sky-400"
-                    />
-                    <button
-                      type="button"
-                      data-testid="mp-server-connect-btn"
-                      onClick={() => onSaveServerUrl(serverDraft)}
-                      className="px-4 py-1.5 rounded-lg bg-[#3866a8] hover:bg-[#4679c4] text-white text-xs font-bold uppercase tracking-wider cursor-pointer shrink-0"
-                    >
-                      Sambungkan
-                    </button>
-                  </div>
-                </div>
-              )}
-
               {/* Callsign Bar */}
               <div className="flex flex-col sm:flex-row sm:items-center gap-2 bg-slate-900/65 border border-white/10 rounded-xl p-3 [@media(max-height:480px)]:px-2.5 [@media(max-height:480px)]:py-1.5">
                 <label
@@ -300,6 +245,36 @@ export function MultiplayerLobbyModal({
                       })}
                     </div>
 
+                    {/* Jumlah Ronde Selector (1..5) */}
+                    <div className="rounded-lg bg-slate-950/55 border border-white/10 px-3 py-2 [@media(max-height:480px)]:px-2.5 [@media(max-height:480px)]:py-1.5">
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="text-xs font-bold text-white">Jumlah Ronde</span>
+                        <span className="text-[11px] font-mono-num font-bold text-amber-300">
+                          {totalRounds} Ronde · Juara Akhir
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-5 gap-1.5">
+                        {ROUND_OPTIONS.map((n) => {
+                          const active = totalRounds === n;
+                          return (
+                            <button
+                              key={n}
+                              type="button"
+                              data-rounds-option={n}
+                              onClick={() => setTotalRounds(n)}
+                              className={`py-1 rounded-md font-mono-num text-xs font-extrabold cursor-pointer border transition-colors ${
+                                active
+                                  ? 'bg-[#e05641] border-amber-200/70 text-white'
+                                  : 'bg-slate-900/80 border-white/10 text-slate-300 hover:border-white/35'
+                              }`}
+                            >
+                              {n}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
                     <label className="flex items-center justify-between gap-2 px-3 py-2 [@media(max-height:480px)]:px-2.5 [@media(max-height:480px)]:py-1.5 rounded-lg bg-slate-950/55 border border-white/10 cursor-pointer">
                       <div>
                         <div className="text-xs font-bold text-white">Isi Bot Agen (AI)</div>
@@ -320,7 +295,7 @@ export function MultiplayerLobbyModal({
                     type="button"
                     data-testid="mp-create-room"
                     disabled={connectionStatus !== 'connected'}
-                    onClick={() => onCreateRoom(selectedMap, fillBots)}
+                    onClick={() => onCreateRoom(selectedMap, fillBots, totalRounds)}
                     className="w-full px-4 py-2.5 [@media(max-height:480px)]:py-1.5 rounded-full bg-[#e05641] hover:bg-[#eb6550] disabled:opacity-50 text-white font-display text-lg [@media(max-height:480px)]:text-base font-bold tracking-wider uppercase cursor-pointer transition-colors"
                   >
                     Buat Room
@@ -374,7 +349,7 @@ export function MultiplayerLobbyModal({
                         Belum ada room aktif. Buat room baru di sebelah kiri!
                       </div>
                     ) : (
-                      <div className="space-y-1.5 max-h-36 overflow-y-auto pr-0.5">
+                      <div className="space-y-1.5 max-h-40 overflow-y-auto pr-0.5">
                         {rooms.map((r) => (
                           <div
                             key={r.code}
@@ -390,7 +365,7 @@ export function MultiplayerLobbyModal({
                                 </span>
                               </div>
                               <div className="text-[10px] text-slate-400">
-                                Host: {r.hostName} · {r.playerCount}/{r.maxPlayers} Pemain ·{' '}
+                                Host: {r.hostName} · {r.playerCount}/{r.maxPlayers} · {r.totalRounds} Ronde ·{' '}
                                 {r.status === 'playing' ? 'Berlangsung (Mode Hantu)' : 'Menunggu'}
                               </div>
                             </div>
@@ -441,8 +416,8 @@ export function MultiplayerLobbyModal({
                 </div>
 
                 <div className="text-right">
-                  <div className="text-[10px] uppercase tracking-widest text-slate-400">
-                    Arena Aktif · Ronde #{activeRoom.roundNumber}
+                  <div className="text-[10px] uppercase tracking-widest text-amber-300 font-bold">
+                    Seri {activeRoom.totalRounds} Ronde · Juara Akhir
                   </div>
                   <div className="text-sm font-bold text-white">
                     {MAPS[activeRoom.mapId]?.name}
@@ -479,9 +454,9 @@ export function MultiplayerLobbyModal({
                           )}
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
-                          {p.kills > 0 && (
+                          {(p.roundWins > 0 || p.kills > 0) && (
                             <span className="font-mono-num text-[11px] text-amber-300 font-bold">
-                              {p.kills} Kill
+                              {p.roundWins}W · {p.kills}K
                             </span>
                           )}
                           {p.isHost && (
@@ -523,6 +498,37 @@ export function MultiplayerLobbyModal({
                       })}
                     </div>
 
+                    {/* Host Round Count Selector (1..5) */}
+                    <div className="rounded-lg bg-slate-950/55 border border-white/10 px-3 py-2">
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="text-xs font-semibold text-slate-200">Jumlah Ronde</span>
+                        <span className="text-[11px] font-mono-num font-bold text-amber-300">
+                          {activeRoom.totalRounds} Ronde
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-5 gap-1.5">
+                        {ROUND_OPTIONS.map((n) => {
+                          const active = activeRoom.totalRounds === n;
+                          return (
+                            <button
+                              key={n}
+                              type="button"
+                              disabled={!isHost}
+                              data-host-rounds-option={n}
+                              onClick={() => onUpdateConfig({ totalRounds: n })}
+                              className={`py-1 rounded-md font-mono-num text-xs font-extrabold border transition-colors ${
+                                active
+                                  ? 'bg-[#e05641] border-amber-200/70 text-white'
+                                  : 'bg-slate-900/80 border-white/10 text-slate-300'
+                              } ${isHost ? 'cursor-pointer hover:border-white/35' : 'opacity-70 cursor-default'}`}
+                            >
+                              {n}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
                     <label
                       className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-950/55 border border-white/10 ${
                         isHost ? 'cursor-pointer' : 'opacity-75'
@@ -541,7 +547,7 @@ export function MultiplayerLobbyModal({
                     </label>
 
                     <div className="text-[11px] text-slate-300 leading-relaxed bg-sky-500/10 border border-sky-400/25 rounded-lg px-3 py-2">
-                      Saat tereliminasi: <strong className="text-rose-300">Deathcam</strong> menunjukkan arah tembakan musuh, lalu kamu melayang bebas sebagai <strong className="text-sky-300">Hantu Burung</strong> melihat siapa pemain asli yang aktif!
+                      Saat tereliminasi (termasuk 1 vs 1): <strong className="text-rose-300">Deathcam</strong> selalu tampil menunjukkan arah tembakan musuh, lalu melayang sebagai <strong className="text-sky-300">Hantu Burung</strong>!
                     </div>
                   </div>
                 </div>
@@ -556,6 +562,7 @@ export function MultiplayerLobbyModal({
             <>
               <button
                 type="button"
+                data-testid="mp-leave-room-btn"
                 onClick={onLeaveRoom}
                 className="px-4 py-2 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-white/15 cursor-pointer"
               >

@@ -21,12 +21,11 @@ import {
 import {
   type MpConnectionStatus,
   MultiplayerClient,
-  isPackagedMobileWebView,
   loadSavedCallsign,
-  loadSavedServerUrl,
   saveCallsign,
 } from './game/multiplayerClient';
 import type {
+  MultiplayerRoundIntermission,
   MultiplayerRoundResult,
   RoomSnapshot,
   RoomSummaryInfo,
@@ -131,8 +130,12 @@ const INITIAL_HUD: HudSnapshot = {
   playerHeadingRad: 0,
   compassBlips: [],
   pointerLocked: false,
+  gamepadConnected: false,
+  gamepadName: '',
   isMultiplayer: false,
   roomCode: null,
+  mpRoundNumber: 1,
+  mpTotalRounds: 1,
   deathCam: null,
   spectatingGhost: false,
   ghostAltitudeMeters: 0,
@@ -173,11 +176,11 @@ export default function App() {
   const [mpOpen, setMpOpen] = useState(false);
   const [mpConnectionStatus, setMpConnectionStatus] = useState<MpConnectionStatus>('disconnected');
   const [callsign, setCallsign] = useState<string>(() => loadSavedCallsign());
-  const [mpServerUrl, setMpServerUrl] = useState<string>(() => loadSavedServerUrl());
   const [mpRooms, setMpRooms] = useState<RoomSummaryInfo[]>([]);
   const [activeRoom, setActiveRoom] = useState<RoomSnapshot | null>(null);
   const [mpLocalId, setMpLocalId] = useState<string | null>(null);
   const [mpRoundResult, setMpRoundResult] = useState<MultiplayerRoundResult | null>(null);
+  const [mpIntermission, setMpIntermission] = useState<MultiplayerRoundIntermission | null>(null);
   const [mpError, setMpError] = useState<string | null>(null);
 
   const settingsRef = useRef(settings);
@@ -436,6 +439,7 @@ export default function App() {
         inMpMatchRef.current = false;
         setActiveRoom(null);
         setMpRoundResult(null);
+        setMpIntermission(null);
         client.requestRoomsList();
       },
       onError: (message) => {
@@ -448,12 +452,17 @@ export default function App() {
         setActiveRoom(room);
         setMpOpen(false);
         setMpRoundResult(null);
+        setMpIntermission(null);
         setMpError(null);
         setSummary(null);
         if (window.innerWidth <= 960) {
           void tryLockLandscape(false);
         }
         engineRef.current?.startMultiplayerMatch(client, room, yourId);
+      },
+      onRoundEnded: (intermission, room) => {
+        setActiveRoom(room);
+        setMpIntermission(intermission);
       },
       onPlayerState: (player) => {
         engineRef.current?.applyRemotePlayerState(player);
@@ -475,6 +484,7 @@ export default function App() {
       },
       onMatchEnded: (result, room) => {
         inMpMatchRef.current = false;
+        setMpIntermission(null);
         setMpRoundResult(result);
         setActiveRoom(room);
         engineRef.current?.returnToTitle();
@@ -516,6 +526,9 @@ export default function App() {
             saveSettings(next);
             return next;
           });
+        },
+        onToggleEmoteWheel: () => {
+          setEmoteWheelOpen((prev) => !prev);
         },
       });
       engineRef.current = instance;
@@ -583,22 +596,11 @@ export default function App() {
     saveCallsign(nextName);
   }, []);
 
-  const handleSaveServerUrl = useCallback(
-    (nextUrl: string) => {
-      setMpServerUrl(nextUrl.trim());
-      setMpError(null);
-      const client = ensureMpClient();
-      client.setServerUrl(nextUrl);
-      client.connect();
-    },
-    [ensureMpClient],
-  );
-
   const handleCreateRoom = useCallback(
-    (mapId: MapId, fillBots: boolean) => {
+    (mapId: MapId, fillBots: boolean, totalRounds: number) => {
       setMpError(null);
       const client = ensureMpClient();
-      client.createRoom({ name: callsign || 'Agent', mapId, fillBots, maxPlayers: 8 });
+      client.createRoom({ name: callsign || 'Agent', mapId, fillBots, totalRounds, maxPlayers: 8 });
     },
     [callsign, ensureMpClient],
   );
@@ -617,6 +619,7 @@ export default function App() {
     mpClientRef.current?.leaveRoom();
     setActiveRoom(null);
     setMpRoundResult(null);
+    setMpIntermission(null);
     setMpError(null);
   }, []);
 
@@ -625,6 +628,7 @@ export default function App() {
     mpClientRef.current?.leaveRoom();
     setActiveRoom(null);
     setMpRoundResult(null);
+    setMpIntermission(null);
     engineRef.current?.returnToTitle();
     setMpOpen(true);
     mpClientRef.current?.requestRoomsList();
@@ -811,15 +815,12 @@ export default function App() {
         <MultiplayerLobbyModal
           connectionStatus={mpConnectionStatus}
           callsign={callsign}
-          serverUrl={mpServerUrl}
-          isAndroidApp={isPackagedMobileWebView()}
           rooms={mpRooms}
           activeRoom={activeRoom}
           localPlayerId={mpLocalId}
           roundResult={mpRoundResult}
           errorMessage={mpError}
           onCallsignChange={handleCallsignChange}
-          onSaveServerUrl={handleSaveServerUrl}
           onRefreshRooms={() => mpClientRef.current?.requestRoomsList()}
           onCreateRoom={handleCreateRoom}
           onJoinRoom={handleJoinRoom}
@@ -838,12 +839,15 @@ export default function App() {
             hud={hud}
             muted={muted}
             showTouchControls={showTouchControls}
+            mouseLockEnabled={settings.mouseLockMode}
             emoteWheelOpen={emoteWheelOpen}
+            roundIntermission={mpIntermission}
             onSelectEquip={handleSelectEquip}
             onTogglePause={handleResume}
             onToggleMute={handleToggleMute}
             onToggleTouchControls={handleToggleTouch}
             onToggleEmoteWheel={handleToggleEmoteWheel}
+            onRequestPointerLock={() => engineRef.current?.requestPointerLock()}
             onSkipDeathCam={() => engineRef.current?.skipDeathCam()}
             onCycleGhostFocus={() => engineRef.current?.cycleGhostFocus()}
             onGhostVerticalChange={(dir) => engineRef.current?.setGhostVerticalInput(dir)}
@@ -922,6 +926,8 @@ export default function App() {
         <SettingsModal
           settings={settings}
           showTouchControls={showTouchControls}
+          gamepadConnected={hud.gamepadConnected}
+          gamepadName={hud.gamepadName}
           onUpdateSettings={handleUpdateSettings}
           onToggleTouchControls={setShowTouchControls}
           onOpenHudEditor={handleOpenHudEditor}
