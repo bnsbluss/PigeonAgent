@@ -9,7 +9,6 @@ interface GameHudProps {
   hud: HudSnapshot;
   muted: boolean;
   showTouchControls: boolean;
-  mouseLockEnabled?: boolean;
   emoteWheelOpen?: boolean;
   roundIntermission?: MultiplayerRoundIntermission | null;
   onSelectEquip: (slot: EquipSlot) => void;
@@ -17,7 +16,6 @@ interface GameHudProps {
   onToggleMute: () => void;
   onToggleTouchControls: () => void;
   onToggleEmoteWheel?: () => void;
-  onRequestPointerLock?: () => void;
   onSkipDeathCam?: () => void;
   onCycleGhostFocus?: () => void;
   onGhostVerticalChange?: (dir: -1 | 0 | 1) => void;
@@ -80,7 +78,6 @@ export function GameHud({
   hud,
   muted,
   showTouchControls,
-  mouseLockEnabled = false,
   emoteWheelOpen = false,
   roundIntermission = null,
   onSelectEquip,
@@ -88,7 +85,6 @@ export function GameHud({
   onToggleMute,
   onToggleTouchControls,
   onToggleEmoteWheel,
-  onRequestPointerLock,
   onSkipDeathCam,
   onCycleGhostFocus,
   onGhostVerticalChange,
@@ -424,25 +420,6 @@ export function GameHud({
             <span>{hud.gamepadName || 'Gamepad'}</span>
           </div>
         )}
-        {mouseLockEnabled &&
-          !hud.pointerLocked &&
-          !showTouchControls &&
-          !inDeathCam &&
-          !inGhostMode &&
-          !roundIntermission && (
-            <button
-              type="button"
-              tabIndex={-1}
-              data-testid="hud-mouse-lock-hint"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onRequestPointerLock?.();
-              }}
-              className="pointer-events-auto hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900/75 hover:bg-slate-800/90 border border-sky-300/45 text-[10px] font-bold text-sky-100 cursor-pointer transition-colors"
-            >
-              <span>Klik / [L] Lock Mouse</span>
-            </button>
-          )}
       </div>
 
       {/* Top-Right: Reference-Faithful Agent Counter + Utility Icons */}

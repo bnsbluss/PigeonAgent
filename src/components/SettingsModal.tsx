@@ -138,12 +138,12 @@ export function SettingsModal({
                 </button>
               </div>
 
-              {/* PC Mouse Lock Mode Toggle */}
+              {/* PC Auto Mouse Lock Mode Toggle */}
               <div className="flex items-center justify-between gap-3 rounded-xl px-4 py-3 bg-slate-900/50 border border-white/10">
                 <div>
-                  <div className="text-sm font-semibold text-white">Mode Lock Mouse (PC)</div>
+                  <div className="text-sm font-semibold text-white">Auto Lock Mouse (PC)</div>
                   <div className="text-xs text-slate-400">
-                    Klik layar atau tekan [L] untuk mengunci kursor ala FPS, tekan [ESC] untuk melepas
+                    Otomatis mengunci kursor saat bermain &amp; mengunci ulang otomatis setelah memilih Emote (ESC untuk jeda)
                   </div>
                 </div>
                 <button
@@ -263,10 +263,10 @@ export function SettingsModal({
               <div className="rounded-xl p-4 bg-emerald-500/10 border border-emerald-400/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <div className="text-sm font-bold text-emerald-200">
-                    Mode HP Low-Mid (Performa Smooth)
+                    Mode HP Low-Mid (Low-Poly Tajam &amp; Smooth)
                   </div>
                   <p className="text-xs text-slate-300 mt-0.5">
-                    Otomatis atur grafik ringan, resolusi 70%, dan matikan bayangan berat agar lancar di HP Android kelas menengah ke bawah.
+                    Turunkan detail poligon menjadi Low-Poly tajam tanpa buram (resolusi 100% native) dan matikan bayangan berat agar super lancar di HP Android.
                   </p>
                 </div>
                 <button
@@ -275,34 +275,42 @@ export function SettingsModal({
                     patch({
                       graphicsQuality: 'low',
                       shadowsEnabled: false,
-                      resolutionScale: 0.7,
+                      resolutionScale: 1.0,
                     })
                   }
                   className="px-4 py-2 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  Aktifkan Mode Smooth
+                  Aktifkan Low-Poly
                 </button>
               </div>
 
               <div className="space-y-2">
                 <div className="text-xs sm:text-sm font-semibold text-slate-200">
-                  Kualitas Grafik 3D
+                  Kualitas Grafik 3D (Low &amp; Medium = Low-Poly Tajam, Tanpa Buram)
                 </div>
                 <div className="grid grid-cols-3 gap-2">
-                  {(['low', 'medium', 'high'] as GraphicsQuality[]).map((q) => {
-                    const active = settings.graphicsQuality === q;
+                  {(
+                    [
+                      { id: 'low', label: 'Low', sub: 'Low-Poly Tajam' },
+                      { id: 'medium', label: 'Medium', sub: 'Low-Poly Tekstur' },
+                      { id: 'high', label: 'High', sub: 'Smooth PBR + Refleksi' },
+                    ] as Array<{ id: GraphicsQuality; label: string; sub: string }>
+                  ).map((item) => {
+                    const active = settings.graphicsQuality === item.id;
                     return (
                       <button
-                        key={q}
+                        key={item.id}
                         type="button"
-                        onClick={() => patch({ graphicsQuality: q })}
-                        className={`py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold capitalize cursor-pointer border transition-colors ${
+                        data-testid={`setting-quality-${item.id}`}
+                        onClick={() => patch({ graphicsQuality: item.id })}
+                        className={`py-2.5 px-3 rounded-xl text-left cursor-pointer border transition-colors ${
                           active
                             ? 'bg-[#3866a8] border-white/60 text-white'
                             : 'bg-slate-900/60 border-white/10 text-slate-300 hover:text-white'
                         }`}
                       >
-                        {q === 'low' ? 'Low' : q === 'medium' ? 'Medium' : 'High'}
+                        <div className="text-xs sm:text-sm font-bold">{item.label}</div>
+                        <div className="text-[10px] opacity-80 leading-tight mt-0.5">{item.sub}</div>
                       </button>
                     );
                   })}

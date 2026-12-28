@@ -1,3 +1,204 @@
+export type PigeonCooVariant = 'classic' | 'soft' | 'courtship' | 'grunt';
+
+export interface PigeonCooSyllable {
+  offsetSec: number;
+  durationSec: number;
+  fStartHz: number;
+  fMidHz: number;
+  fEndHz: number;
+  trillHz: number;
+  trillFmDepthHz: number;
+  trillAmDepth: number;
+  gainScale: number;
+  breathLevel: number;
+}
+
+/**
+ * Pure bioacoustic cadence builder for real Rock Pigeon (Columba livia) vocalizations.
+ * Real feral pigeons vocalize with their beak closed using an inflated esophageal crop
+ * (240–420 Hz fundamental) and a distinctive 28–40 Hz syringeal throat-trill ("coo-rroo-c'too-coo").
+ */
+export function buildPigeonCooPhrase(
+  variant: PigeonCooVariant,
+  pitchScale: number = 1.0,
+): PigeonCooSyllable[] {
+  const p = Math.max(0.82, Math.min(1.18, pitchScale));
+  if (variant === 'soft') {
+    return [
+      {
+        offsetSec: 0,
+        durationSec: 0.165,
+        fStartHz: 292 * p,
+        fMidHz: 334 * p,
+        fEndHz: 306 * p,
+        trillHz: 25,
+        trillFmDepthHz: 7.5,
+        trillAmDepth: 0.15,
+        gainScale: 0.78,
+        breathLevel: 0.22,
+      },
+      {
+        offsetSec: 0.185,
+        durationSec: 0.3,
+        fStartHz: 324 * p,
+        fMidHz: 356 * p,
+        fEndHz: 274 * p,
+        trillHz: 34,
+        trillFmDepthHz: 15,
+        trillAmDepth: 0.38,
+        gainScale: 0.96,
+        breathLevel: 0.26,
+      },
+    ];
+  }
+
+  if (variant === 'courtship') {
+    return [
+      {
+        offsetSec: 0,
+        durationSec: 0.15,
+        fStartHz: 288 * p,
+        fMidHz: 338 * p,
+        fEndHz: 314 * p,
+        trillHz: 25,
+        trillFmDepthHz: 8,
+        trillAmDepth: 0.16,
+        gainScale: 0.84,
+        breathLevel: 0.2,
+      },
+      {
+        offsetSec: 0.165,
+        durationSec: 0.25,
+        fStartHz: 338 * p,
+        fMidHz: 392 * p,
+        fEndHz: 318 * p,
+        trillHz: 36,
+        trillFmDepthHz: 18,
+        trillAmDepth: 0.46,
+        gainScale: 1.0,
+        breathLevel: 0.3,
+      },
+      {
+        offsetSec: 0.435,
+        durationSec: 0.12,
+        fStartHz: 326 * p,
+        fMidHz: 396 * p,
+        fEndHz: 354 * p,
+        trillHz: 31,
+        trillFmDepthHz: 11,
+        trillAmDepth: 0.22,
+        gainScale: 0.9,
+        breathLevel: 0.24,
+      },
+      {
+        offsetSec: 0.575,
+        durationSec: 0.22,
+        fStartHz: 344 * p,
+        fMidHz: 376 * p,
+        fEndHz: 300 * p,
+        trillHz: 35,
+        trillFmDepthHz: 16,
+        trillAmDepth: 0.42,
+        gainScale: 0.96,
+        breathLevel: 0.26,
+      },
+      {
+        offsetSec: 0.815,
+        durationSec: 0.38,
+        fStartHz: 330 * p,
+        fMidHz: 294 * p,
+        fEndHz: 248 * p,
+        trillHz: 27,
+        trillFmDepthHz: 11,
+        trillAmDepth: 0.28,
+        gainScale: 0.94,
+        breathLevel: 0.22,
+      },
+    ];
+  }
+
+  if (variant === 'grunt') {
+    return [
+      {
+        offsetSec: 0,
+        durationSec: 0.145,
+        fStartHz: 256 * p,
+        fMidHz: 306 * p,
+        fEndHz: 224 * p,
+        trillHz: 40,
+        trillFmDepthHz: 20,
+        trillAmDepth: 0.48,
+        gainScale: 1.0,
+        breathLevel: 0.36,
+      },
+      {
+        offsetSec: 0.16,
+        durationSec: 0.11,
+        fStartHz: 278 * p,
+        fMidHz: 234 * p,
+        fEndHz: 196 * p,
+        trillHz: 32,
+        trillFmDepthHz: 12,
+        trillAmDepth: 0.28,
+        gainScale: 0.78,
+        breathLevel: 0.3,
+      },
+    ];
+  }
+
+  // 'classic': iconic 4-syllable urban Rock Pigeon "coo-rroo-c'too-cooo"
+  return [
+    {
+      offsetSec: 0,
+      durationSec: 0.16,
+      fStartHz: 296 * p,
+      fMidHz: 344 * p,
+      fEndHz: 320 * p,
+      trillHz: 25,
+      trillFmDepthHz: 7.5,
+      trillAmDepth: 0.15,
+      gainScale: 0.82,
+      breathLevel: 0.2,
+    },
+    {
+      offsetSec: 0.175,
+      durationSec: 0.25,
+      fStartHz: 338 * p,
+      fMidHz: 382 * p,
+      fEndHz: 314 * p,
+      trillHz: 35,
+      trillFmDepthHz: 17,
+      trillAmDepth: 0.44,
+      gainScale: 1.0,
+      breathLevel: 0.28,
+    },
+    {
+      offsetSec: 0.445,
+      durationSec: 0.115,
+      fStartHz: 318 * p,
+      fMidHz: 392 * p,
+      fEndHz: 354 * p,
+      trillHz: 32,
+      trillFmDepthHz: 11,
+      trillAmDepth: 0.22,
+      gainScale: 0.86,
+      breathLevel: 0.24,
+    },
+    {
+      offsetSec: 0.58,
+      durationSec: 0.34,
+      fStartHz: 354 * p,
+      fMidHz: 316 * p,
+      fEndHz: 262 * p,
+      trillHz: 29,
+      trillFmDepthHz: 12,
+      trillAmDepth: 0.27,
+      gainScale: 0.94,
+      breathLevel: 0.22,
+    },
+  ];
+}
+
 /**
  * Procedural Web Audio synthesizer for Pigeon Agents.
  * Optimized for Android Chrome, Android WebView (Capacitor/Cordova), iOS Safari,
@@ -9,6 +210,7 @@ export class SoundEngine {
   private masterGain: GainNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private pinkNoiseBuffer: AudioBuffer | null = null;
   private muted = false;
   private masterVolume = 0.92;
   private sfxVolume = 0.95;
@@ -149,7 +351,7 @@ export class SoundEngine {
     }
 
     if (!this.noiseBuffer && this.ctx) {
-      const length = Math.floor(this.ctx.sampleRate * 0.85);
+      const length = Math.floor(this.ctx.sampleRate * 0.95);
       const buffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
       const data = buffer.getChannelData(0);
       for (let i = 0; i < length; i++) {
@@ -157,7 +359,188 @@ export class SoundEngine {
       }
       this.noiseBuffer = buffer;
     }
+
+    if (!this.pinkNoiseBuffer && this.ctx) {
+      // Paul Kellet pink-noise approximation for warm organic breath & feathered wing acoustics
+      const length = Math.floor(this.ctx.sampleRate * 1.1);
+      const buffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      let b0 = 0;
+      let b1 = 0;
+      let b2 = 0;
+      let b3 = 0;
+      let b4 = 0;
+      let b5 = 0;
+      let b6 = 0;
+      for (let i = 0; i < length; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.99886 * b0 + white * 0.0555179;
+        b1 = 0.99332 * b1 + white * 0.0750759;
+        b2 = 0.96900 * b2 + white * 0.153852;
+        b3 = 0.86650 * b3 + white * 0.3104856;
+        b4 = 0.55000 * b4 + white * 0.5329522;
+        b5 = -0.7616 * b5 - white * 0.016898;
+        data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.14;
+        b6 = white * 0.115926;
+      }
+      this.pinkNoiseBuffer = buffer;
+    }
     return this.ctx;
+  }
+
+  /**
+   * Bioacoustic Rock Pigeon vocal-tract synthesizer:
+   * Combines multi-harmonic syrinx oscillators + pink-noise breath turbulence + dual FM/AM
+   * throat-trill routed through an inflated esophageal crop formant (~400 Hz) & oral cavity
+   * formant (~980 Hz) with a closed-beak warmth lowpass filter.
+   */
+  private synthesizePigeonPhrase(
+    ctx: AudioContext,
+    out: AudioNode,
+    startTime: number,
+    syllables: PigeonCooSyllable[],
+    peakGain: number,
+    formantScale: number = 1.0,
+  ): void {
+    const tractIn = ctx.createGain();
+    tractIn.gain.value = 1.0;
+
+    // Formant 1: Hollow inflated crop cavity (tembolok merpati)
+    const cropFormant = ctx.createBiquadFilter();
+    cropFormant.type = 'bandpass';
+    cropFormant.frequency.setValueAtTime(410 * formantScale, startTime);
+    cropFormant.Q.value = 2.05;
+    const cropGain = ctx.createGain();
+    cropGain.gain.value = 1.18;
+
+    // Formant 2: Upper throat & closed-beak nasal resonance
+    const oralFormant = ctx.createBiquadFilter();
+    oralFormant.type = 'bandpass';
+    oralFormant.frequency.setValueAtTime(990 * formantScale, startTime);
+    oralFormant.Q.value = 2.75;
+    const oralGain = ctx.createGain();
+    oralGain.gain.value = 0.28;
+
+    // Warm lowpass to eliminate any metallic/electronic overtones
+    const warmthLp = ctx.createBiquadFilter();
+    warmthLp.type = 'lowpass';
+    warmthLp.frequency.setValueAtTime(1640, startTime);
+    warmthLp.Q.value = 0.68;
+
+    tractIn.connect(cropFormant);
+    cropFormant.connect(cropGain);
+    cropGain.connect(warmthLp);
+
+    tractIn.connect(oralFormant);
+    oralFormant.connect(oralGain);
+    oralGain.connect(warmthLp);
+
+    warmthLp.connect(out);
+
+    for (const syl of syllables) {
+      const t0 = startTime + syl.offsetSec;
+      const dur = Math.max(0.06, syl.durationSec);
+      const tMid = t0 + dur * 0.44;
+      const tEnd = t0 + dur;
+      const stopAt = tEnd + 0.03;
+
+      // Primary syrinx fundamental
+      const f0 = ctx.createOscillator();
+      f0.type = 'sine';
+      f0.frequency.setValueAtTime(syl.fStartHz, t0);
+      f0.frequency.exponentialRampToValueAtTime(Math.max(90, syl.fMidHz), tMid);
+      f0.frequency.exponentialRampToValueAtTime(Math.max(85, syl.fEndHz), tEnd);
+
+      // Warm 2nd harmonic (soft membrane timbre)
+      const h2 = ctx.createOscillator();
+      h2.type = 'triangle';
+      h2.frequency.setValueAtTime(syl.fStartHz * 2, t0);
+      h2.frequency.exponentialRampToValueAtTime(Math.max(180, syl.fMidHz * 2), tMid);
+      h2.frequency.exponentialRampToValueAtTime(Math.max(170, syl.fEndHz * 2), tEnd);
+      const h2Gain = ctx.createGain();
+      h2Gain.gain.value = 0.34;
+
+      // Deep chest sub-body resonance (gives authentic hollow pigeon weight)
+      const sub = ctx.createOscillator();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(syl.fStartHz * 0.5, t0);
+      sub.frequency.exponentialRampToValueAtTime(Math.max(60, syl.fEndHz * 0.5), tEnd);
+      const subGain = ctx.createGain();
+      subGain.gain.value = 0.14;
+
+      // Syllable mix node before rolled AM throat-trill
+      const voiceMix = ctx.createGain();
+      voiceMix.gain.value = 1.0;
+
+      // Dual FM + AM syringeal throat-trill ("krrrr-ooo")
+      const trillLfo = ctx.createOscillator();
+      trillLfo.type = 'sine';
+      trillLfo.frequency.setValueAtTime(syl.trillHz, t0);
+
+      const fmGain = ctx.createGain();
+      fmGain.gain.setValueAtTime(syl.trillFmDepthHz, t0);
+      trillLfo.connect(fmGain);
+      fmGain.connect(f0.frequency);
+
+      const fm2Gain = ctx.createGain();
+      fm2Gain.gain.setValueAtTime(syl.trillFmDepthHz * 1.8, t0);
+      trillLfo.connect(fm2Gain);
+      fm2Gain.connect(h2.frequency);
+
+      const amCarrier = ctx.createGain();
+      const amDepth = Math.max(0, Math.min(0.6, syl.trillAmDepth));
+      amCarrier.gain.setValueAtTime(1.0 - amDepth * 0.5, t0);
+      const amDepthGain = ctx.createGain();
+      amDepthGain.gain.setValueAtTime(amDepth * 0.5, t0);
+      trillLfo.connect(amDepthGain);
+      amDepthGain.connect(amCarrier.gain);
+
+      // Organic lung-exhale amplitude envelope
+      const env = ctx.createGain();
+      const sylPeak = Math.max(0.002, peakGain * syl.gainScale);
+      const attack = Math.min(0.042, dur * 0.25);
+      const releaseStart = t0 + dur * 0.7;
+      env.gain.setValueAtTime(0.0008, t0);
+      env.gain.linearRampToValueAtTime(sylPeak, t0 + attack);
+      env.gain.setValueAtTime(sylPeak * 0.94, releaseStart);
+      env.gain.exponentialRampToValueAtTime(0.0008, tEnd);
+
+      f0.connect(voiceMix);
+      h2.connect(h2Gain);
+      h2Gain.connect(voiceMix);
+      sub.connect(subGain);
+      subGain.connect(voiceMix);
+
+      // Breathy syrinx air stream (pink noise filtered to pigeon throat hiss)
+      if (this.pinkNoiseBuffer && syl.breathLevel > 0.01) {
+        const breath = ctx.createBufferSource();
+        breath.buffer = this.pinkNoiseBuffer;
+        const breathBp = ctx.createBiquadFilter();
+        breathBp.type = 'bandpass';
+        breathBp.frequency.setValueAtTime(syl.fMidHz * 2.35, t0);
+        breathBp.Q.value = 1.65;
+        const breathGain = ctx.createGain();
+        breathGain.gain.value = syl.breathLevel * 0.42;
+        breath.connect(breathBp);
+        breathBp.connect(breathGain);
+        breathGain.connect(voiceMix);
+        breath.start(t0, Math.random() * 0.35);
+        breath.stop(stopAt);
+      }
+
+      voiceMix.connect(amCarrier);
+      amCarrier.connect(env);
+      env.connect(tractIn);
+
+      f0.start(t0);
+      h2.start(t0);
+      sub.start(t0);
+      trillLfo.start(t0);
+      f0.stop(stopAt);
+      h2.stop(stopAt);
+      sub.stop(stopAt);
+      trillLfo.stop(stopAt);
+    }
   }
 
   public playAudioTest(): void {
@@ -166,21 +549,8 @@ export class SoundEngine {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const out = this.getOutputNode(ctx);
-    const now = ctx.currentTime;
-    const notes = [523.25, 659.25, 783.99];
-    notes.forEach((freq, i) => {
-      const t = now + i * 0.07;
-      const osc = ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, t);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(this.sfxGain(0.32), t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
-      osc.connect(g);
-      g.connect(out);
-      osc.start(t);
-      osc.stop(t + 0.17);
-    });
+    const phrase = buildPigeonCooPhrase('classic', 1.0);
+    this.synthesizePigeonPhrase(ctx, out, ctx.currentTime + 0.02, phrase, this.sfxGain(0.55), 1.0);
   }
 
   public playPistolShot(distanceFactor: number = 1.0): void {
@@ -437,65 +807,65 @@ export class SoundEngine {
     }
   }
 
-  public playPigeonCoo(volume: number = 0.18): void {
+  public playPigeonCoo(volume: number = 0.2, variant?: PigeonCooVariant): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const out = this.getOutputNode(ctx);
     const now = ctx.currentTime;
-    const base = 380 + Math.random() * 85;
-
-    const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(base, now);
-    osc.frequency.linearRampToValueAtTime(base * 1.18, now + 0.08);
-    osc.frequency.linearRampToValueAtTime(base * 0.94, now + 0.22);
-
-    const lfo = ctx.createOscillator();
-    lfo.frequency.value = 26;
-    const lfoGain = ctx.createGain();
-    lfoGain.gain.value = 18;
-    lfo.connect(lfoGain);
-    lfoGain.connect(osc.frequency);
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(this.ambGain(volume * 1.8), now + 0.04);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
-
-    osc.connect(gain);
-    gain.connect(out);
-    osc.start(now);
-    lfo.start(now);
-    osc.stop(now + 0.26);
-    lfo.stop(now + 0.26);
+    const chosen: PigeonCooVariant = variant ?? (Math.random() < 0.58 ? 'soft' : 'classic');
+    const pitchScale = 0.91 + Math.random() * 0.18;
+    const phrase = buildPigeonCooPhrase(chosen, pitchScale);
+    const peak = this.ambGain(Math.max(0.08, volume) * 2.25);
+    this.synthesizePigeonPhrase(ctx, out, now, phrase, peak, 0.95 + Math.random() * 0.1);
   }
 
-  public playWingFlap(volume: number = 0.28): void {
+  public playWingFlap(volume: number = 0.28, withTakeoffClap: boolean = false): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.noiseBuffer) return;
     const out = this.getOutputNode(ctx);
     const now = ctx.currentTime;
+    const featherBuf = this.pinkNoiseBuffer ?? this.noiseBuffer;
 
-    const noise = ctx.createBufferSource();
-    noise.buffer = this.noiseBuffer;
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(480, now);
-    filter.frequency.linearRampToValueAtTime(760, now + 0.06);
-    filter.frequency.linearRampToValueAtTime(300, now + 0.14);
-    filter.Q.value = 1.0;
+    // Warm feathered air-displacement "whup" (downstroke)
+    const down = ctx.createBufferSource();
+    down.buffer = featherBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(220 + Math.random() * 40, now);
+    bp.frequency.exponentialRampToValueAtTime(510 + Math.random() * 80, now + 0.055);
+    bp.frequency.exponentialRampToValueAtTime(175, now + 0.16);
+    bp.Q.value = 0.85;
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(this.sfxGain(volume * 1.85), now + 0.03);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    gain.gain.linearRampToValueAtTime(this.sfxGain(volume * 2.1), now + 0.035);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.175);
 
-    noise.connect(filter);
-    filter.connect(gain);
+    down.connect(bp);
+    bp.connect(gain);
     gain.connect(out);
-    noise.start(now);
-    noise.stop(now + 0.17);
+    down.start(now, Math.random() * 0.25);
+    down.stop(now + 0.19);
+
+    // Authentic Rock Pigeon wing-tip clap transient (characteristic crisp city-pigeon takeoff snap!)
+    if (withTakeoffClap || Math.random() < 0.38) {
+      const clapT = now + 0.032;
+      const clapNoise = ctx.createBufferSource();
+      clapNoise.buffer = this.noiseBuffer;
+      const clapBp = ctx.createBiquadFilter();
+      clapBp.type = 'bandpass';
+      clapBp.frequency.setValueAtTime(1260 + Math.random() * 280, clapT);
+      clapBp.Q.value = 1.8;
+      const clapGain = ctx.createGain();
+      clapGain.gain.setValueAtTime(0.001, clapT);
+      clapGain.gain.linearRampToValueAtTime(this.sfxGain(volume * 1.15), clapT + 0.004);
+      clapGain.gain.exponentialRampToValueAtTime(0.001, clapT + 0.026);
+      clapNoise.connect(clapBp);
+      clapBp.connect(clapGain);
+      clapGain.connect(out);
+      clapNoise.start(clapT);
+      clapNoise.stop(clapT + 0.032);
+    }
   }
 
   public playDodgeRoll(): void {
@@ -570,17 +940,35 @@ export class SoundEngine {
     if (!ctx) return;
     const out = this.getOutputNode(ctx);
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(980 + Math.random() * 140, now);
-    osc.frequency.exponentialRampToValueAtTime(360, now + 0.028);
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(this.sfxGain(0.22), now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.032);
-    osc.connect(gain);
-    gain.connect(out);
-    osc.start(now);
-    osc.stop(now + 0.036);
+    // Dry keratin beak tap (woody short resonant knock + crisp impulse)
+    const tap = ctx.createOscillator();
+    tap.type = 'triangle';
+    tap.frequency.setValueAtTime(1120 + Math.random() * 180, now);
+    tap.frequency.exponentialRampToValueAtTime(310, now + 0.018);
+    const tapGain = ctx.createGain();
+    tapGain.gain.setValueAtTime(this.sfxGain(0.24), now);
+    tapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.024);
+    tap.connect(tapGain);
+    tapGain.connect(out);
+    tap.start(now);
+    tap.stop(now + 0.028);
+
+    if (this.noiseBuffer) {
+      const click = ctx.createBufferSource();
+      click.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2200 + Math.random() * 450, now);
+      bp.Q.value = 2.4;
+      const cg = ctx.createGain();
+      cg.gain.setValueAtTime(this.sfxGain(0.18), now);
+      cg.gain.exponentialRampToValueAtTime(0.001, now + 0.015);
+      click.connect(bp);
+      bp.connect(cg);
+      cg.connect(out);
+      click.start(now);
+      click.stop(now + 0.02);
+    }
   }
 
   public playBinocularsToggle(zoomingIn: boolean): void {
@@ -701,124 +1089,98 @@ export class SoundEngine {
     const now = ctx.currentTime;
 
     if (emote === 'coo') {
-      // Classic 3-syllable pigeon "coo-roo-coo" warble
-      const phrases = [
-        { offset: 0, dur: 0.22, f0: 410, f1: 470 },
-        { offset: 0.26, dur: 0.16, f0: 380, f1: 430 },
-        { offset: 0.46, dur: 0.34, f0: 440, f1: 350 },
-      ];
-      for (const p of phrases) {
-        const t = now + p.offset;
-        const osc = ctx.createOscillator();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(p.f0, t);
-        osc.frequency.linearRampToValueAtTime(p.f1, t + p.dur);
-
-        const lfo = ctx.createOscillator();
-        lfo.frequency.value = 28;
-        const lfoG = ctx.createGain();
-        lfoG.gain.value = 22;
-        lfo.connect(lfoG);
-        lfoG.connect(osc.frequency);
-
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(0.001, t);
-        g.gain.linearRampToValueAtTime(this.sfxGain(0.32), t + 0.04);
-        g.gain.exponentialRampToValueAtTime(0.001, t + p.dur);
-
-        osc.connect(g);
-        g.connect(out);
-        osc.start(t);
-        lfo.start(t);
-        osc.stop(t + p.dur + 0.02);
-        lfo.stop(t + p.dur + 0.02);
-      }
+      // Full expressive real Rock Pigeon courtship "coo-rroo-coo-rroo-coooo" vocalization
+      const pitchScale = 0.95 + Math.random() * 0.1;
+      const phrase = buildPigeonCooPhrase('courtship', pitchScale);
+      this.synthesizePigeonPhrase(ctx, out, now, phrase, this.sfxGain(0.56), 1.0);
       return;
     }
 
     if (emote === 'flap') {
-      this.playWingFlap(0.32);
-      window.setTimeout(() => this.playWingFlap(0.28), 180);
-      window.setTimeout(() => this.playWingFlap(0.3), 380);
+      this.playWingFlap(0.34, true);
+      window.setTimeout(() => this.playWingFlap(0.3, true), 175);
+      window.setTimeout(() => this.playWingFlap(0.32, true), 360);
       return;
     }
 
     if (emote === 'shake' && this.noiseBuffer) {
-      // Rapid feather-ruffle flutter bursts
-      for (let i = 0; i < 4; i++) {
-        const t = now + i * 0.11;
+      // Organic dry feather-ruffle flutter bursts
+      const buf = this.pinkNoiseBuffer ?? this.noiseBuffer;
+      for (let i = 0; i < 5; i++) {
+        const t = now + i * 0.095;
         const noise = ctx.createBufferSource();
-        noise.buffer = this.noiseBuffer;
+        noise.buffer = buf;
         const bp = ctx.createBiquadFilter();
         bp.type = 'bandpass';
-        bp.frequency.setValueAtTime(920 + i * 110, t);
-        bp.Q.value = 1.4;
+        bp.frequency.setValueAtTime(860 + i * 135, t);
+        bp.Q.value = 1.3;
         const g = ctx.createGain();
         g.gain.setValueAtTime(0.001, t);
-        g.gain.linearRampToValueAtTime(this.sfxGain(0.34), t + 0.02);
-        g.gain.exponentialRampToValueAtTime(0.001, t + 0.095);
+        g.gain.linearRampToValueAtTime(this.sfxGain(0.42), t + 0.018);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.088);
         noise.connect(bp);
         bp.connect(g);
         g.connect(out);
-        noise.start(t);
-        noise.stop(t + 0.11);
+        noise.start(t, Math.random() * 0.25);
+        noise.stop(t + 0.1);
       }
       return;
     }
 
     if (emote === 'puff_up') {
-      // Deep proud throat puff
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(240, now);
-      osc.frequency.linearRampToValueAtTime(340, now + 0.24);
-      osc.frequency.linearRampToValueAtTime(260, now + 0.45);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.001, now);
-      g.gain.linearRampToValueAtTime(this.sfxGain(0.34), now + 0.08);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
-      osc.connect(g);
-      g.connect(out);
-      osc.start(now);
-      osc.stop(now + 0.5);
+      // Deep inflated-crop resonant pigeon throat rumble ("hrrrr-ooooo")
+      const puffPhrase: PigeonCooSyllable[] = [
+        {
+          offsetSec: 0,
+          durationSec: 0.24,
+          fStartHz: 222,
+          fMidHz: 282,
+          fEndHz: 248,
+          trillHz: 36,
+          trillFmDepthHz: 16,
+          trillAmDepth: 0.44,
+          gainScale: 0.94,
+          breathLevel: 0.3,
+        },
+        {
+          offsetSec: 0.26,
+          durationSec: 0.36,
+          fStartHz: 268,
+          fMidHz: 294,
+          fEndHz: 218,
+          trillHz: 31,
+          trillFmDepthHz: 13,
+          trillAmDepth: 0.34,
+          gainScale: 1.0,
+          breathLevel: 0.26,
+        },
+      ];
+      this.synthesizePigeonPhrase(ctx, out, now, puffPhrase, this.sfxGain(0.54), 0.86);
       return;
     }
 
     if (emote === 'dance') {
-      // Cheerful rhythmic pigeon dance trills
-      const notes = [440, 523.25, 493.88, 587.33];
-      notes.forEach((f, i) => {
-        const t = now + i * 0.14;
-        const osc = ctx.createOscillator();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(f, t);
-        osc.frequency.linearRampToValueAtTime(f * 1.1, t + 0.09);
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(0.001, t);
-        g.gain.linearRampToValueAtTime(this.sfxGain(0.24), t + 0.02);
-        g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
-        osc.connect(g);
-        g.connect(out);
-        osc.start(t);
-        osc.stop(t + 0.13);
-      });
+      // Playful rhythmic pigeon courtship coos + subtle wing flutter
+      const dancePhrase = buildPigeonCooPhrase('classic', 1.07);
+      this.synthesizePigeonPhrase(ctx, out, now, dancePhrase, this.sfxGain(0.48), 1.05);
+      window.setTimeout(() => this.playWingFlap(0.18, false), 220);
       return;
     }
 
-    // 'preen' or 'scratch': soft feather nibbles / light taps
+    // 'preen' or 'scratch': soft dry feather nibbles / light keratin taps
     for (let i = 0; i < 4; i++) {
-      const t = now + i * 0.13;
+      const t = now + i * 0.125;
       const osc = ctx.createOscillator();
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(emote === 'preen' ? 760 : 540, t);
-      osc.frequency.exponentialRampToValueAtTime(280, t + 0.035);
+      osc.frequency.setValueAtTime(emote === 'preen' ? 840 : 620, t);
+      osc.frequency.exponentialRampToValueAtTime(290, t + 0.028);
       const g = ctx.createGain();
       g.gain.setValueAtTime(this.sfxGain(0.18), t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.036);
       osc.connect(g);
       g.connect(out);
       osc.start(t);
-      osc.stop(t + 0.05);
+      osc.stop(t + 0.042);
     }
   }
 
@@ -871,33 +1233,23 @@ export class SoundEngine {
     const out = this.getOutputNode(ctx);
     const now = ctx.currentTime;
 
-    // Crisp counter-peck pop
+    // Crisp keratin beak counter-peck snap
     const pop = ctx.createOscillator();
     pop.type = 'triangle';
-    pop.frequency.setValueAtTime(1320, now);
-    pop.frequency.exponentialRampToValueAtTime(420, now + 0.045);
+    pop.frequency.setValueAtTime(1280, now);
+    pop.frequency.exponentialRampToValueAtTime(380, now + 0.036);
     const pg = ctx.createGain();
-    pg.gain.setValueAtTime(this.sfxGain(0.4), now);
-    pg.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    pg.gain.setValueAtTime(this.sfxGain(0.38), now);
+    pg.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
     pop.connect(pg);
     pg.connect(out);
     pop.start(now);
-    pop.stop(now + 0.06);
+    pop.stop(now + 0.05);
 
-    // Startled pigeon squawk/trill
-    const sq = ctx.createOscillator();
-    sq.type = 'sine';
-    sq.frequency.setValueAtTime(540, now + 0.03);
-    sq.frequency.linearRampToValueAtTime(790, now + 0.12);
-    sq.frequency.linearRampToValueAtTime(480, now + 0.24);
-    const sqg = ctx.createGain();
-    sqg.gain.setValueAtTime(0.001, now + 0.03);
-    sqg.gain.linearRampToValueAtTime(this.sfxGain(0.26), now + 0.06);
-    sqg.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
-    sq.connect(sqg);
-    sqg.connect(out);
-    sq.start(now + 0.03);
-    sq.stop(now + 0.26);
+    // Authentic startled Rock Pigeon nasal throat grunt ("oorr-uh!") + frantic wing clap
+    const gruntPhrase = buildPigeonCooPhrase('grunt', 0.96 + Math.random() * 0.1);
+    this.synthesizePigeonPhrase(ctx, out, now + 0.025, gruntPhrase, this.sfxGain(0.5), 0.94);
+    this.playWingFlap(0.28, true);
   }
 
   public playRainPatter(intensity: number = 0.7): void {

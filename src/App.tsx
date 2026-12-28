@@ -261,6 +261,7 @@ export default function App() {
         e.preventDefault();
         setEmoteWheelOpen(false);
         emoteKeyDownAtRef.current = null;
+        engineRef.current?.resumeAndLockMouse();
         return;
       }
 
@@ -269,6 +270,7 @@ export default function App() {
         if (emoteWheelOpen) {
           setEmoteWheelOpen(false);
           emoteKeyDownAtRef.current = null;
+          engineRef.current?.resumeAndLockMouse();
         } else {
           if (document.pointerLockElement) {
             document.exitPointerLock?.();
@@ -284,13 +286,14 @@ export default function App() {
       if (!emoteWheelOpen || emoteKeyDownAtRef.current === null) return;
       const heldMs = performance.now() - emoteKeyDownAtRef.current;
       emoteKeyDownAtRef.current = null;
-      // Hold-F + aim + release-F triggers highlighted emote immediately; quick tap keeps wheel open
+      // Hold-F + aim + release-F triggers highlighted emote immediately and auto-relocks mouse
       if (heldMs >= 210) {
         const chosen = hoveredEmoteRef.current;
         setEmoteWheelOpen(false);
         if (chosen) {
           engineRef.current?.triggerEmote(chosen);
         }
+        engineRef.current?.resumeAndLockMouse();
       }
     };
 
@@ -655,7 +658,9 @@ export default function App() {
     if (window.innerWidth <= 960) {
       void tryLockLandscape(false);
     }
+    engineRef.current?.setMenuOverlayOpen(false);
     engineRef.current?.startGame(1, selectedDifficulty, selectedMapId);
+    engineRef.current?.resumeAndLockMouse();
   }, [selectedDifficulty, selectedMapId]);
 
   const handleRequestLandscapeFullscreen = useCallback(() => {
@@ -664,15 +669,20 @@ export default function App() {
 
   const handleRestart = useCallback(() => {
     setSummary(null);
+    engineRef.current?.setMenuOverlayOpen(false);
     engineRef.current?.startGame(hud.mission, hud.difficulty, hud.mapId);
+    engineRef.current?.resumeAndLockMouse();
   }, [hud.mission, hud.difficulty, hud.mapId]);
 
   const handleNextMission = useCallback(() => {
     setSummary(null);
+    engineRef.current?.setMenuOverlayOpen(false);
     engineRef.current?.startGame(hud.mission + 1, hud.difficulty, hud.mapId);
+    engineRef.current?.resumeAndLockMouse();
   }, [hud.mission, hud.difficulty, hud.mapId]);
 
   const handleResume = useCallback(() => {
+    engineRef.current?.setMenuOverlayOpen(false);
     engineRef.current?.togglePause();
   }, []);
 
@@ -709,6 +719,8 @@ export default function App() {
       const next = !prev;
       if (next && document.pointerLockElement) {
         document.exitPointerLock?.();
+      } else if (!next) {
+        engineRef.current?.resumeAndLockMouse();
       }
       emoteKeyDownAtRef.current = null;
       return next;
@@ -719,11 +731,13 @@ export default function App() {
     setEmoteWheelOpen(false);
     emoteKeyDownAtRef.current = null;
     engineRef.current?.triggerEmote(emote);
+    engineRef.current?.resumeAndLockMouse();
   }, []);
 
   const handleCloseEmoteWheel = useCallback(() => {
     setEmoteWheelOpen(false);
     emoteKeyDownAtRef.current = null;
+    engineRef.current?.resumeAndLockMouse();
   }, []);
 
   const handleOpenHudEditor = useCallback(() => {
@@ -841,7 +855,6 @@ export default function App() {
             hud={hud}
             muted={muted}
             showTouchControls={showTouchControls}
-            mouseLockEnabled={settings.mouseLockMode}
             emoteWheelOpen={emoteWheelOpen}
             roundIntermission={mpIntermission}
             onSelectEquip={handleSelectEquip}
@@ -849,7 +862,6 @@ export default function App() {
             onToggleMute={handleToggleMute}
             onToggleTouchControls={handleToggleTouch}
             onToggleEmoteWheel={handleToggleEmoteWheel}
-            onRequestPointerLock={() => engineRef.current?.requestPointerLock()}
             onSkipDeathCam={() => engineRef.current?.skipDeathCam()}
             onCycleGhostFocus={() => engineRef.current?.cycleGhostFocus()}
             onGhostVerticalChange={(dir) => engineRef.current?.setGhostVerticalInput(dir)}
@@ -935,7 +947,12 @@ export default function App() {
           onToggleTouchControls={setShowTouchControls}
           onOpenHudEditor={handleOpenHudEditor}
           onPlayAudioTest={() => engineRef.current?.playAudioTest()}
-          onClose={() => setSettingsOpen(false)}
+          onClose={() => {
+            setSettingsOpen(false);
+            if (hud.phase === 'playing') {
+              engineRef.current?.resumeAndLockMouse();
+            }
+          }}
         />
       )}
 

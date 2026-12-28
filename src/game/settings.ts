@@ -109,7 +109,7 @@ export function createDefaultSettings(): GameSettings {
   return {
     graphicsQuality: mobile ? 'medium' : 'high',
     shadowsEnabled: !mobile,
-    resolutionScale: mobile ? 0.85 : 1.0,
+    resolutionScale: 1.0,
     muted: false,
     masterVolume: 0.95,
     sfxVolume: 0.95,

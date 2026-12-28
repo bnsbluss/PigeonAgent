@@ -1038,8 +1038,16 @@ export function computeCameraUpVector(
   return { x: rx / len, y: ry / len, z: rz / len };
 }
 
+export type PolyTier = 'lowpoly' | 'medpoly' | 'highpoly';
+
 export interface GraphicsFeatureFlags {
+  polyTier: PolyTier;
+  flatShaded: boolean;
+  /** Always 1.0 across all quality levels so Low/Medium never blur via hidden resolution downscaling */
+  qualityResolutionMult: number;
   usePbr: boolean;
+  usePostPipeline: boolean;
+  fxaaEnabled: boolean;
   planarReflections: boolean;
   mirrorResolution: number;
   mirrorRefreshRate: number;
@@ -1049,6 +1057,13 @@ export interface GraphicsFeatureFlags {
   colorGrading: boolean;
   rainDropCount: number;
   rainSplashCount: number;
+  pigeonHiSeg: number;
+  pigeonMidSeg: number;
+  pigeonLowSeg: number;
+  pigeonPrimaryFeathers: number;
+  pigeonTailFeathers: number;
+  pigeonSecondaryCoverts: number;
+  propTessellation: number;
 }
 
 export function getGraphicsFeatureFlags(
@@ -1058,44 +1073,81 @@ export function getGraphicsFeatureFlags(
 ): GraphicsFeatureFlags {
   if (quality === 'low') {
     return {
-      usePbr: true,
+      polyTier: 'lowpoly',
+      flatShaded: true,
+      qualityResolutionMult: 1.0,
+      usePbr: false,
+      usePostPipeline: false,
+      fxaaEnabled: false,
       planarReflections: false,
       mirrorResolution: 128,
       mirrorRefreshRate: 3,
       emissiveBloom: false,
-      volumetricFog: true,
-      volumetricShaftCount: 4,
-      colorGrading: true,
-      rainDropCount: 150,
-      rainSplashCount: 14,
+      volumetricFog: false,
+      volumetricShaftCount: 0,
+      colorGrading: false,
+      rainDropCount: 120,
+      rainSplashCount: 10,
+      pigeonHiSeg: 5,
+      pigeonMidSeg: 4,
+      pigeonLowSeg: 4,
+      pigeonPrimaryFeathers: 3,
+      pigeonTailFeathers: 3,
+      pigeonSecondaryCoverts: 0,
+      propTessellation: 5,
     };
   }
-  if (quality === 'medium' || isMobile || isSoftwareGl) {
+  if (quality === 'medium') {
     return {
-      usePbr: true,
-      planarReflections: true,
+      polyTier: 'medpoly',
+      flatShaded: true,
+      qualityResolutionMult: 1.0,
+      usePbr: false,
+      usePostPipeline: false,
+      fxaaEnabled: false,
+      planarReflections: false,
       mirrorResolution: 256,
       mirrorRefreshRate: 2,
-      emissiveBloom: true,
-      volumetricFog: true,
-      volumetricShaftCount: 7,
+      emissiveBloom: false,
+      volumetricFog: false,
+      volumetricShaftCount: 0,
       colorGrading: true,
-      rainDropCount: isSoftwareGl ? 220 : 280,
-      rainSplashCount: 24,
+      rainDropCount: 220,
+      rainSplashCount: 18,
+      pigeonHiSeg: 7,
+      pigeonMidSeg: 5,
+      pigeonLowSeg: 5,
+      pigeonPrimaryFeathers: 4,
+      pigeonTailFeathers: 3,
+      pigeonSecondaryCoverts: 1,
+      propTessellation: 6,
     };
   }
   return {
+    polyTier: 'highpoly',
+    flatShaded: false,
+    qualityResolutionMult: 1.0,
     usePbr: true,
+    usePostPipeline: true,
+    fxaaEnabled: isMobile || isSoftwareGl,
     planarReflections: true,
-    mirrorResolution: 512,
-    mirrorRefreshRate: 1,
+    mirrorResolution: isMobile || isSoftwareGl ? 256 : 512,
+    mirrorRefreshRate: isMobile || isSoftwareGl ? 2 : 1,
     emissiveBloom: true,
     volumetricFog: true,
-    volumetricShaftCount: 10,
+    volumetricShaftCount: isMobile || isSoftwareGl ? 7 : 10,
     colorGrading: true,
-    rainDropCount: 420,
-    rainSplashCount: 36,
+    rainDropCount: isSoftwareGl ? 240 : isMobile ? 280 : 420,
+    rainSplashCount: isMobile || isSoftwareGl ? 24 : 36,
+    pigeonHiSeg: 18,
+    pigeonMidSeg: 14,
+    pigeonLowSeg: 10,
+    pigeonPrimaryFeathers: 6,
+    pigeonTailFeathers: 5,
+    pigeonSecondaryCoverts: 3,
+    propTessellation: 12,
   };
 }
+
 
 

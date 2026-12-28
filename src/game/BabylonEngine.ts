@@ -89,7 +89,11 @@ import {
   isLowMidMobileDevice,
   isTouchMobileDevice,
 } from './settings';
-import { createContactShadowTexture, createLooseFeatherTexture } from './textures';
+import {
+  createContactShadowTexture,
+  createGunsmokePuffTexture,
+  createLooseFeatherTexture,
+} from './textures';
 import {
   getEmoteDefinition,
   pickFlockEmote,
@@ -187,6 +191,7 @@ interface PooledParticle {
   vz: number;
   rotSpeed: number;
   baseScale: number;
+  baseAlpha?: number;
 }
 
 interface ActiveBomb {
@@ -344,6 +349,8 @@ export class PigeonAgentsEngine {
   private activeBombs: ActiveBomb[] = [];
   private particles: PooledParticle[] = [];
   private particleCursor = 0;
+  private smokeParticles: PooledParticle[] = [];
+  private smokeCursor = 0;
   private featherParticles: PooledParticle[] = [];
   private featherCursor = 0;
   private smokeMat: StandardMaterial;
@@ -433,15 +440,20 @@ export class PigeonAgentsEngine {
     this.camera.upVector.set(0, 1, 0);
     this.scene.activeCamera = this.camera;
 
-    // Build PBR + planar reflections + volumetric fog + rain rooftop arena for the active map
+    const initFlags = getGraphicsFeatureFlags(
+      this.settings.graphicsQuality,
+      this.isMobileDevice,
+      this.isSoftwareGl,
+    );
+
+    // Build rooftop arena for the active map & quality tier (crisp low-poly on low/med, full PBR on high)
     this.world = buildRooftopWorld(this.scene, this.isSoftwareGl, this.currentMap, {
       quality: this.settings.graphicsQuality,
       isMobile: this.isMobileDevice,
       isSoftwareGl: this.isSoftwareGl,
     });
 
-    // Initialize Emissive Bloom + ACES Tone Mapping + Per-Map Color Grading post-process pipeline
-    this.initPostProcessing();
+    // Initialize post-processing only on High quality (Low/Medium render direct to crisp backbuffer)
     this.syncPostProcessing();
 
     // Build shared pigeon materials & player pigeon
@@ -450,6 +462,7 @@ export class PigeonAgentsEngine {
 
     this.playerRig = createPigeonRig(this.scene, this.bank, 'player', {
       isPlayer: true,
+      polyTier: initFlags.polyTier,
     });
     this.playerRig.root.position.set(this.px, this.py, this.pz);
     this.world.registerReflectiveMeshes(this.playerRig.allMeshes);
@@ -459,12 +472,17 @@ export class PigeonAgentsEngine {
       }
     }
 
-    // Pre-allocate particle pool materials & meshes
+    // Pre-allocate particle pool materials & meshes (soft alpha-feathered billboard smoke, never opaque!)
+    const gunsmokeTex = createGunsmokePuffTexture(this.scene);
     this.smokeMat = new StandardMaterial('smokeMat', this.scene);
-    this.smokeMat.diffuseColor = Color3.FromHexString('#eef2f6');
-    this.smokeMat.emissiveColor = Color3.FromHexString('#cfd6de');
-    this.smokeMat.alpha = 0.72;
+    this.smokeMat.diffuseTexture = gunsmokeTex;
+    this.smokeMat.useAlphaFromDiffuseTexture = true;
+    this.smokeMat.diffuseColor = Color3.FromHexString('#dce4ee');
+    this.smokeMat.emissiveColor = Color3.FromHexString('#9aa8b8');
+    this.smokeMat.alpha = 0.85;
     this.smokeMat.disableLighting = true;
+    this.smokeMat.disableDepthWrite = true;
+    this.smokeMat.backFaceCulling = false;
 
     const looseFeatherTex = createLooseFeatherTexture(this.scene);
     this.featherMat = new StandardMaterial('featherMat', this.scene);
@@ -605,6 +623,30 @@ export class PigeonAgentsEngine {
         baseScale: 1,
       });
     }
+
+    // Dedicated soft billboard gunsmoke pool (zero boxy cubes blocking the crosshair!)
+    const smokeCount = 36;
+    for (let i = 0; i < smokeCount; i++) {
+      const sMesh = MeshBuilder.CreatePlane(`smoke_puff_${i}`, { size: 0.42 }, this.scene);
+      sMesh.material = this.smokeMat;
+      sMesh.billboardMode = Mesh.BILLBOARDMODE_ALL;
+      sMesh.isVisible = false;
+      sMesh.isPickable = false;
+      sMesh.setEnabled(false);
+      this.smokeParticles.push({
+        mesh: sMesh,
+        active: false,
+        kind: 'smoke',
+        life: 0,
+        maxLife: 0.3,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        rotSpeed: 0,
+        baseScale: 1,
+        baseAlpha: 0.25,
+      });
+    }
   }
 
   private spawnParticle(
@@ -633,6 +675,7 @@ export class PigeonAgentsEngine {
 
     p.mesh.position.set(x, y, z);
     p.mesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+    p.mesh.visibility = 1;
     p.mesh.setEnabled(true);
     p.mesh.isVisible = true;
 
@@ -673,22 +716,71 @@ export class PigeonAgentsEngine {
     p.mesh.position.set(midX, midY, midZ);
     p.mesh.scaling.set(0.18, 0.18, Math.max(0.2, dist / 0.16));
     p.mesh.lookAt(end);
+    p.mesh.visibility = 1;
     p.mesh.setEnabled(true);
     p.mesh.isVisible = true;
   }
 
-  private spawnGunsmokeBurst(x: number, y: number, z: number, dirX: number, dirZ: number): void {
-    for (let i = 0; i < 5; i++) {
-      this.spawnParticle(
-        'smoke',
-        x + (Math.random() - 0.5) * 0.15,
-        y + (Math.random() - 0.5) * 0.1,
-        z + (Math.random() - 0.5) * 0.15,
-        dirX * (1.2 + Math.random() * 1.4) + (Math.random() - 0.5) * 0.9,
-        0.7 + Math.random() * 1.1,
-        dirZ * (1.2 + Math.random() * 1.4) + (Math.random() - 0.5) * 0.9,
-        0.38 + Math.random() * 0.25,
-        1.2 + Math.random() * 0.9,
+  private spawnSmokePuff(
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    maxLife: number,
+    scale: number,
+    baseAlpha: number,
+  ): void {
+    const sp = this.smokeParticles[this.smokeCursor];
+    this.smokeCursor = (this.smokeCursor + 1) % this.smokeParticles.length;
+    if (!sp) return;
+    sp.active = true;
+    sp.kind = 'smoke';
+    sp.life = maxLife;
+    sp.maxLife = maxLife;
+    sp.vx = vx;
+    sp.vy = vy;
+    sp.vz = vz;
+    sp.baseScale = scale;
+    sp.baseAlpha = baseAlpha;
+    sp.rotSpeed = (Math.random() - 0.5) * 2.4;
+    sp.mesh.position.set(x, y, z);
+    sp.mesh.rotation.z = Math.random() * Math.PI * 2;
+    sp.mesh.scaling.set(scale, scale, scale);
+    sp.mesh.visibility = baseAlpha;
+    sp.mesh.setEnabled(true);
+    sp.mesh.isVisible = true;
+  }
+
+  private spawnGunsmokeBurst(
+    x: number,
+    y: number,
+    z: number,
+    dirX: number,
+    dirZ: number,
+    isLocalPlayer: boolean = false,
+  ): void {
+    // Perpendicular right vector so local player gunsmoke drifts slightly outward, keeping crosshair 100% clear!
+    const rightX = dirZ;
+    const rightZ = -dirX;
+    const count = isLocalPlayer ? 2 : 2;
+    for (let i = 0; i < count; i++) {
+      const sideBias = isLocalPlayer ? 0.35 + Math.random() * 0.45 : (Math.random() - 0.5) * 0.7;
+      const fwdSpd = isLocalPlayer ? 0.65 + Math.random() * 0.55 : 0.9 + Math.random() * 0.85;
+      const scale = isLocalPlayer ? 0.34 + Math.random() * 0.2 : 0.48 + Math.random() * 0.24;
+      const life = isLocalPlayer ? 0.2 + Math.random() * 0.1 : 0.28 + Math.random() * 0.12;
+      const baseAlpha = isLocalPlayer ? (this.zoomed ? 0.12 : 0.26) : 0.36;
+      this.spawnSmokePuff(
+        x + rightX * (isLocalPlayer ? 0.08 : 0) + (Math.random() - 0.5) * 0.06,
+        y + (Math.random() - 0.5) * 0.05,
+        z + rightZ * (isLocalPlayer ? 0.08 : 0) + (Math.random() - 0.5) * 0.06,
+        dirX * fwdSpd + rightX * sideBias,
+        0.38 + Math.random() * 0.42,
+        dirZ * fwdSpd + rightZ * sideBias,
+        life,
+        scale,
+        baseAlpha,
       );
     }
   }
@@ -720,19 +812,19 @@ export class PigeonAgentsEngine {
   }
 
   private spawnDebrisSparks(x: number, y: number, z: number): void {
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 5; i++) {
       const a = Math.random() * Math.PI * 2;
-      const spd = 1.6 + Math.random() * 2.6;
+      const spd = 1.8 + Math.random() * 2.4;
       this.spawnParticle(
         'spark',
         x,
         y,
         z,
         Math.cos(a) * spd,
-        1.2 + Math.random() * 2.4,
+        1.1 + Math.random() * 2.0,
         Math.sin(a) * spd,
-        0.35 + Math.random() * 0.22,
-        0.7 + Math.random() * 0.5,
+        0.24 + Math.random() * 0.16,
+        0.28 + Math.random() * 0.22,
       );
     }
   }
@@ -759,6 +851,14 @@ export class PigeonAgentsEngine {
     }
   }
 
+  private getActivePolyTier() {
+    return getGraphicsFeatureFlags(
+      this.settings.graphicsQuality,
+      this.isMobileDevice,
+      this.isSoftwareGl,
+    ).polyTier;
+  }
+
   private syncPostProcessing(): void {
     const flags = getGraphicsFeatureFlags(
       this.settings.graphicsQuality,
@@ -770,8 +870,27 @@ export class PigeonAgentsEngine {
 
     this.world.setPlanarReflectionsEnabled(flags.planarReflections);
 
+    // Low & Medium render directly to crisp hardware backbuffer (zero RTT/FXAA/bloom blur!)
+    if (!flags.usePostPipeline) {
+      if (this.postPipeline) {
+        this.postPipeline.dispose();
+        this.postPipeline = null;
+      }
+      const ip = this.scene.imageProcessingConfiguration;
+      ip.toneMappingEnabled = flags.colorGrading;
+      ip.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
+      ip.exposure = flags.colorGrading ? Math.max(1.0, grading.exposure) : 1.05;
+      ip.contrast = flags.colorGrading ? Math.max(1.08, grading.contrast) : 1.08;
+      ip.vignetteEnabled = false;
+      ip.colorCurvesEnabled = false;
+      return;
+    }
+
     if (!this.postPipeline) {
-      // Fallback scene-level image processing if pipeline unavailable
+      this.initPostProcessing();
+    }
+
+    if (!this.postPipeline) {
       const ip = this.scene.imageProcessingConfiguration;
       ip.toneMappingEnabled = true;
       ip.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
@@ -781,18 +900,14 @@ export class PigeonAgentsEngine {
     }
 
     const p = this.postPipeline;
-    p.samples =
-      this.isMobileDevice || this.isSoftwareGl || this.settings.graphicsQuality === 'low'
-        ? 1
-        : 4;
-    p.fxaaEnabled = this.settings.graphicsQuality !== 'low';
+    p.samples = this.isMobileDevice || this.isSoftwareGl ? 1 : 4;
+    p.fxaaEnabled = flags.fxaaEnabled;
 
-    // Emissive Bloom tuned per map & graphics tier
+    // Emissive Bloom tuned per map on High tier
     p.bloomEnabled = flags.emissiveBloom;
     p.bloomThreshold = map.bloomThreshold;
-    p.bloomWeight =
-      this.settings.graphicsQuality === 'high' ? map.bloomWeight : map.bloomWeight * 0.72;
-    p.bloomKernel = this.settings.graphicsQuality === 'high' ? 56 : 36;
+    p.bloomWeight = map.bloomWeight;
+    p.bloomKernel = 56;
     p.bloomScale = 0.5;
 
     // ACES Film Tone Mapping + Per-Map Cinematic Color Grading
@@ -814,6 +929,119 @@ export class PigeonAgentsEngine {
     curves.shadowsDensity = grading.shadowsDensity;
     p.imageProcessing.colorCurves = curves;
     p.imageProcessing.colorCurvesEnabled = flags.colorGrading;
+  }
+
+  /**
+   * Rebuilds rooftop world & all pigeon rigs in place when switching between
+   * Low (crisp low-poly), Medium (balanced low-poly), and High (smooth PBR).
+   */
+  private rebuildGraphicsTierGeometry(): void {
+    const polyTier = this.getActivePolyTier();
+    const prevPlayerGhost = this.playerRig.isGhostStyle;
+    const prevPlayerEnabled = this.playerRig.root.isEnabled();
+
+    // 1. Rebuild rooftop world with target quality tier (preserving crumb availability)
+    const prevCrumbAvail = this.world.crumbClusters.map((c) => ({
+      available: c.available,
+      respawnTimer: c.respawnTimer,
+    }));
+    this.world.dispose();
+    this.world = buildRooftopWorld(this.scene, this.isSoftwareGl, this.currentMap, {
+      quality: this.settings.graphicsQuality,
+      isMobile: this.isMobileDevice,
+      isSoftwareGl: this.isSoftwareGl,
+    });
+    this.world.crumbClusters.forEach((c, idx) => {
+      const saved = prevCrumbAvail[idx];
+      if (saved) {
+        c.available = saved.available;
+        c.respawnTimer = saved.respawnTimer;
+        for (const m of c.meshes) {
+          m.isVisible = saved.available;
+        }
+      }
+    });
+
+    // 2. Rebuild player pigeon rig cleanly at exact current transform & weapon state
+    this.playerRig.dispose();
+    this.playerRig = createPigeonRig(this.scene, this.bank, 'player', {
+      isPlayer: true,
+      polyTier,
+    });
+    this.playerRig.root.position.set(this.px, this.py, this.pz);
+    this.playerRig.root.rotation.set(0, this.playerYaw, 0);
+    this.playerRig.root.setEnabled(prevPlayerEnabled);
+    if (prevPlayerGhost) {
+      setPigeonGhostStyle(this.playerRig, true, this.bank);
+    }
+    this.world.registerReflectiveMeshes(this.playerRig.allMeshes);
+    if (this.world.shadowGenerator) {
+      for (const m of this.playerRig.allMeshes) {
+        this.world.shadowGenerator.addShadowCaster(m, false);
+      }
+    }
+
+    // 3. Rebuild all active NPC pigeon rigs in place
+    for (let i = 0; i < this.npcs.length; i++) {
+      const npc = this.npcs[i];
+      const oldPos = npc.rig.root.position.clone();
+      const oldRot = npc.rig.root.rotation.clone();
+      const oldEnabled = npc.rig.root.isEnabled();
+      npc.rig.dispose();
+
+      const newRig = createPigeonRig(
+        this.scene,
+        this.bank,
+        npc.isAgent ? `agent_${npc.id}` : `civ_${npc.id}`,
+        {
+          archetype: npc.isAgent ? npc.archetype : undefined,
+          colorVariant: npc.id % 3,
+          mobileOptimized: this.isMobileDevice,
+          polyTier,
+        },
+      );
+      newRig.root.position.copyFrom(oldPos);
+      newRig.root.rotation.copyFrom(oldRot);
+      newRig.root.setEnabled(oldEnabled);
+      npc.rig = newRig;
+      this.world.registerReflectiveMeshes(newRig.allMeshes);
+      if (this.world.shadowGenerator) {
+        for (const m of newRig.allMeshes) {
+          this.world.shadowGenerator.addShadowCaster(m, false);
+        }
+      }
+    }
+
+    // 4. Rebuild remote multiplayer pigeon rigs in place
+    for (const rp of this.remotePlayers.values()) {
+      const oldPos = rp.rig.root.position.clone();
+      const oldRot = rp.rig.root.rotation.clone();
+      const wasGhost = rp.rig.isGhostStyle;
+      const oldEnabled = rp.rig.root.isEnabled();
+      rp.rig.dispose();
+
+      const newRig = createPigeonRig(this.scene, this.bank, `mp_${rp.id}`, {
+        isRemotePlayer: true,
+        colorVariant: rp.state.colorVariant,
+        mobileOptimized: this.isMobileDevice,
+        polyTier,
+      });
+      newRig.root.position.copyFrom(oldPos);
+      newRig.root.rotation.copyFrom(oldRot);
+      newRig.root.setEnabled(oldEnabled);
+      if (wasGhost) {
+        setPigeonGhostStyle(newRig, true, this.bank);
+      }
+      rp.rig = newRig;
+      this.world.registerReflectiveMeshes(newRig.allMeshes);
+      if (this.world.shadowGenerator) {
+        for (const m of newRig.allMeshes) {
+          this.world.shadowGenerator.addShadowCaster(m, false);
+        }
+      }
+    }
+
+    this.syncPostProcessing();
   }
 
   private resetCameraRoll(): void {
@@ -940,6 +1168,7 @@ export class PigeonAgentsEngine {
         archetype,
         colorVariant: i % 3,
         mobileOptimized: this.isMobileDevice,
+        polyTier: this.getActivePolyTier(),
       });
       rig.root.position.set(pt.x, 0, pt.z);
       const yaw = Math.random() * Math.PI * 2;
@@ -1021,6 +1250,7 @@ export class PigeonAgentsEngine {
       const rig = createPigeonRig(this.scene, this.bank, `civ_${idCounter}`, {
         colorVariant: i % 3,
         mobileOptimized: this.isMobileDevice,
+        polyTier: this.getActivePolyTier(),
       });
       rig.root.position.set(pt.x, 0, pt.z);
       const yaw = Math.random() * Math.PI * 2;
@@ -1203,9 +1433,10 @@ export class PigeonAgentsEngine {
     this.camera.fov = (this.settings.fovDegrees * Math.PI) / 180;
 
     this.spawnFlock();
-    this.sound.playPigeonCoo(0.1);
+    this.sound.playPigeonCoo(0.14);
     this.syncBodyState();
     this.emitHudSnapshot();
+    this.requestPointerLock(true);
   }
 
   public setDifficulty(difficulty: DifficultyMode): void {
@@ -1227,6 +1458,7 @@ export class PigeonAgentsEngine {
       this.keysHeld.clear();
       this.syncBodyState();
       this.emitHudSnapshot();
+      this.requestPointerLock(true);
     }
   }
 
@@ -1392,6 +1624,7 @@ export class PigeonAgentsEngine {
     this.sound.playPigeonCoo(0.1);
     this.syncBodyState();
     this.emitHudSnapshot();
+    this.requestPointerLock(true);
   }
 
   public syncRemotePlayersFromRoom(room: RoomSnapshot, yourId: string): void {
@@ -1414,6 +1647,7 @@ export class PigeonAgentsEngine {
           isRemotePlayer: true,
           colorVariant: p.colorVariant,
           mobileOptimized: this.isMobileDevice,
+          polyTier: this.getActivePolyTier(),
         });
         rig.root.position.set(p.x, p.y, p.z);
         rig.root.rotation.y = p.yaw;
@@ -1732,33 +1966,35 @@ export class PigeonAgentsEngine {
   }
 
   public applySettings(next: GameSettings): void {
+    const prevQuality = this.settings.graphicsQuality;
     this.settings = next;
     this.sound.setMuted(next.muted);
     this.sound.setVolumes(next.masterVolume, next.sfxVolume, next.ambientVolume);
 
-    // Apply resolution & graphics quality scaling cleanly (preserving low-mid Android smoothness)
-    const qualityMult =
-      next.graphicsQuality === 'low'
-        ? 0.72
-        : next.graphicsQuality === 'medium'
-          ? 0.86
-          : 1.0;
+    // Keep Low & Medium razor-sharp at native resolution (NO quality-based blur downscaling!)
+    // Performance is gained via true low-poly geometry & disabling heavy PBR/mirror/bloom passes.
+    const flags = getGraphicsFeatureFlags(
+      next.graphicsQuality,
+      this.isMobileDevice,
+      this.isSoftwareGl,
+    );
+    const qualityMult = flags.qualityResolutionMult;
     if (this.isSoftwareGl) {
-      this.engine.setHardwareScalingLevel(2.0 / Math.max(0.7, next.resolutionScale * qualityMult));
+      this.engine.setHardwareScalingLevel(1.5 / Math.max(0.7, next.resolutionScale * qualityMult));
     } else if (this.isMobileDevice) {
-      const maxMobileDpr =
-        next.graphicsQuality === 'low'
-          ? 1.0
-          : next.graphicsQuality === 'medium'
-            ? 1.25
-            : 1.5;
-      const dpr = Math.min(window.devicePixelRatio || 1, maxMobileDpr);
-      const effectiveScale = Math.max(0.55, Math.min(1.65, dpr * next.resolutionScale * qualityMult));
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+      const effectiveScale = Math.max(0.7, Math.min(1.85, dpr * next.resolutionScale * qualityMult));
       this.engine.setHardwareScalingLevel(1 / effectiveScale);
     } else {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const effectiveScale = Math.max(0.55, Math.min(2.2, dpr * next.resolutionScale * qualityMult));
+      const effectiveScale = Math.max(0.7, Math.min(2.2, dpr * next.resolutionScale * qualityMult));
       this.engine.setHardwareScalingLevel(1 / effectiveScale);
+    }
+
+    if (next.graphicsQuality !== prevQuality) {
+      this.rebuildGraphicsTierGeometry();
+    } else {
+      this.syncPostProcessing();
     }
 
     if (this.world.sunLight) {
@@ -1766,9 +2002,8 @@ export class PigeonAgentsEngine {
         !this.isSoftwareGl &&
         !this.isMobileDevice &&
         next.shadowsEnabled &&
-        next.graphicsQuality !== 'low';
+        next.graphicsQuality === 'high';
     }
-    this.syncPostProcessing();
     if (!next.mouseLockMode && this.pointerLocked) {
       this.exitPointerLock();
     }
@@ -2215,22 +2450,34 @@ export class PigeonAgentsEngine {
 
   // ==================== INPUT LISTENERS ====================
 
-  public requestPointerLock(): void {
-    if (this.phase !== 'playing' || this.menuOverlayOpen) return;
-    if (!this.settings.mouseLockMode || isTouchMobileDevice()) return;
+  public requestPointerLock(ignoreOverlayGuard: boolean = false): void {
+    if (this.phase !== 'playing') return;
+    if (!ignoreOverlayGuard && this.menuOverlayOpen) return;
+    if (!this.settings.mouseLockMode || isTouchMobileDevice() || this.isSoftwareGl) return;
+    if (window.innerWidth <= 900) return;
+    if (document.pointerLockElement === this.canvas) {
+      this.pointerLocked = true;
+      return;
+    }
     try {
-      this.canvas.requestPointerLock?.();
+      const maybePromise = this.canvas.requestPointerLock?.() as unknown as Promise<void> | undefined;
+      if (maybePromise && typeof maybePromise.catch === 'function') {
+        maybePromise.catch(() => {
+          // Browser may briefly defer lock right after Escape; next gesture auto-locks cleanly
+        });
+      }
     } catch {
       // Ignore browser pointer lock errors
     }
   }
 
-  public togglePointerLock(): void {
-    if (this.pointerLocked) {
-      this.exitPointerLock();
-    } else {
-      this.requestPointerLock();
-    }
+  /**
+   * Synchronously clears overlay guard and re-acquires PC auto pointer lock inside
+   * a user gesture (e.g. closing or picking from the Emote Wheel, resuming, starting a match).
+   */
+  public resumeAndLockMouse(): void {
+    this.menuOverlayOpen = false;
+    this.requestPointerLock(true);
   }
 
   private exitPointerLock(): void {
@@ -2257,16 +2504,6 @@ export class PigeonAgentsEngine {
       return;
     }
 
-    if (code === 'KeyL' && this.phase === 'playing') {
-      e.preventDefault();
-      if (!this.settings.mouseLockMode) {
-        this.settings = { ...this.settings, mouseLockMode: true };
-      }
-      this.togglePointerLock();
-      this.emitHudSnapshot();
-      return;
-    }
-
     if (code === 'KeyP' || code === 'Escape') {
       if (this.phase === 'playing' || this.phase === 'paused') {
         e.preventDefault();
@@ -2276,6 +2513,11 @@ export class PigeonAgentsEngine {
     }
 
     if (this.phase !== 'playing') return;
+
+    // Auto-lock mouse seamlessly on any active gameplay key on PC if currently unlocked
+    if (!this.pointerLocked && this.settings.mouseLockMode) {
+      this.requestPointerLock();
+    }
 
     const alreadyHeld = this.keysHeld.has(code);
     this.keysHeld.add(code);
@@ -2333,6 +2575,11 @@ export class PigeonAgentsEngine {
     if (e.target !== this.canvas) return;
     this.sound.unlock();
 
+    // Auto-lock mouse immediately on any canvas click on PC
+    if (!this.pointerLocked && this.settings.mouseLockMode) {
+      this.requestPointerLock();
+    }
+
     if (e.button === 2) {
       e.preventDefault();
       this.toggleBinoculars();
@@ -2349,7 +2596,7 @@ export class PigeonAgentsEngine {
         window.innerWidth > 900 &&
         typeof this.canvas.requestPointerLock === 'function'
       ) {
-        // First click acquires crisp PC Mouse Lock without misfiring a stray bullet
+        // Re-acquires PC auto-lock cleanly without misfiring a stray shot
         this.requestPointerLock();
       } else {
         this.mouseDragging = true;
@@ -2662,7 +2909,7 @@ export class PigeonAgentsEngine {
     const muzzleX = this.px + Math.sin(this.playerYaw) * 0.58 + Math.cos(this.playerYaw) * 0.28;
     const muzzleY = this.py + 0.54;
     const muzzleZ = this.pz + Math.cos(this.playerYaw) * 0.58 - Math.sin(this.playerYaw) * 0.28;
-    this.spawnGunsmokeBurst(muzzleX, muzzleY, muzzleZ, rayDir.x, rayDir.z);
+    this.spawnGunsmokeBurst(muzzleX, muzzleY, muzzleZ, rayDir.x, rayDir.z, true);
 
     // Check obstacle + outer building intersection distance first
     const maxShotDist = spec.range;
@@ -2961,35 +3208,35 @@ export class PigeonAgentsEngine {
     this.sound.playBombExplosion();
     this.trauma = Math.min(1, this.trauma + 0.65);
 
-    // Explosion plume: dense smoke + hot sparks
-    for (let i = 0; i < 14; i++) {
+    // Explosion plume: soft expanding billboard smoke clouds + crisp hot sparks
+    for (let i = 0; i < 10; i++) {
       const a = Math.random() * Math.PI * 2;
-      const spd = 2.2 + Math.random() * 5.2;
-      this.spawnParticle(
-        'smoke',
+      const spd = 1.8 + Math.random() * 4.2;
+      this.spawnSmokePuff(
         x + (Math.random() - 0.5) * 0.6,
-        y + 0.25,
+        y + 0.3,
         z + (Math.random() - 0.5) * 0.6,
         Math.cos(a) * spd,
-        2.5 + Math.random() * 4.5,
+        1.8 + Math.random() * 3.4,
         Math.sin(a) * spd,
         0.55 + Math.random() * 0.35,
-        2.4 + Math.random() * 1.4,
+        1.8 + Math.random() * 1.1,
+        0.52,
       );
     }
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 10; i++) {
       const a = Math.random() * Math.PI * 2;
-      const spd = 3.4 + Math.random() * 6.0;
+      const spd = 3.4 + Math.random() * 5.6;
       this.spawnParticle(
         'spark',
         x,
         y + 0.2,
         z,
         Math.cos(a) * spd,
-        3.0 + Math.random() * 4.2,
+        2.8 + Math.random() * 4.0,
         Math.sin(a) * spd,
-        0.42 + Math.random() * 0.25,
-        1.15 + Math.random() * 0.7,
+        0.34 + Math.random() * 0.22,
+        0.45 + Math.random() * 0.35,
       );
     }
 
@@ -4615,7 +4862,32 @@ export class PigeonAgentsEngine {
         p.mesh.position.y = Math.max(0.03, p.mesh.position.y + p.vy * dt);
         p.mesh.position.z += p.vz * dt;
         p.mesh.rotation.x += p.rotSpeed * dt;
+        p.mesh.visibility = ratio;
       }
+    }
+
+    // Update soft radial billboard gunsmoke wisps with smooth quadratic alpha fade
+    for (let i = 0; i < this.smokeParticles.length; i++) {
+      const sp = this.smokeParticles[i];
+      if (!sp.active) continue;
+      sp.life -= dt;
+      if (sp.life <= 0) {
+        sp.active = false;
+        sp.mesh.isVisible = false;
+        sp.mesh.setEnabled(false);
+        continue;
+      }
+      const ratio = sp.life / sp.maxLife;
+      sp.mesh.position.x += sp.vx * dt;
+      sp.mesh.position.y += sp.vy * dt;
+      sp.mesh.position.z += sp.vz * dt;
+      sp.vx *= 0.91;
+      sp.vy *= 0.94;
+      sp.vz *= 0.91;
+      const grow = sp.baseScale * (1 + (1 - ratio) * 0.65);
+      sp.mesh.scaling.set(grow, grow, grow);
+      sp.mesh.rotation.z += sp.rotSpeed * dt;
+      sp.mesh.visibility = (sp.baseAlpha ?? 0.25) * ratio * ratio;
     }
 
     // Update curved alpha-textured loose pigeon feathers with gentle aerodynamic leaf flutter
@@ -4957,6 +5229,9 @@ export class PigeonAgentsEngine {
     document.body.dataset.camRoll = this.camRoll.toFixed(4);
     document.body.dataset.camUpY = this.camera.upVector.y.toFixed(4);
     document.body.dataset.dizzyTimer = this.dizzyTimer.toFixed(2);
+    document.body.dataset.graphicsQuality = this.settings.graphicsQuality;
+    document.body.dataset.polyMode = this.getActivePolyTier();
+    document.body.dataset.hwScaling = this.engine.getHardwareScalingLevel().toFixed(3);
 
     this.callbacks.onHudUpdate({
       phase: this.phase,

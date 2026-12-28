@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { buildPigeonCooPhrase } from './audio';
 import { MAP_ORDER, MAPS } from './maps';
 import {
   CIVILIAN_PECK_DIZZY_SEC,
@@ -462,11 +463,58 @@ test('maps define PBR wetness, volumetric fog, color grading, and map-specific r
   assert.equal(MAPS.garden_terrace.rainIntensity, 0, 'garden_terrace stays sunny/dry');
 
   const highFlags = getGraphicsFeatureFlags('high', false, false);
+  assert.equal(highFlags.polyTier, 'highpoly');
+  assert.equal(highFlags.flatShaded, false);
+  assert.equal(highFlags.qualityResolutionMult, 1.0);
   assert.equal(highFlags.usePbr, true);
+  assert.equal(highFlags.usePostPipeline, true);
   assert.equal(highFlags.planarReflections, true);
   assert.equal(highFlags.emissiveBloom, true);
   assert.equal(highFlags.volumetricFog, true);
   assert.equal(highFlags.colorGrading, true);
+
+  // Low & Medium must stay razor-sharp (1.0x resolution, no blurry post-processing) and use Low-Poly geometry!
+  const medFlags = getGraphicsFeatureFlags('medium', false, false);
+  assert.equal(medFlags.polyTier, 'medpoly');
+  assert.equal(medFlags.flatShaded, true);
+  assert.equal(medFlags.qualityResolutionMult, 1.0);
+  assert.equal(medFlags.usePbr, false);
+  assert.equal(medFlags.usePostPipeline, false);
+  assert.equal(medFlags.fxaaEnabled, false);
+  assert.ok(medFlags.pigeonHiSeg < highFlags.pigeonHiSeg);
+  assert.ok(medFlags.propTessellation < highFlags.propTessellation);
+
+  const lowFlags = getGraphicsFeatureFlags('low', false, false);
+  assert.equal(lowFlags.polyTier, 'lowpoly');
+  assert.equal(lowFlags.flatShaded, true);
+  assert.equal(lowFlags.qualityResolutionMult, 1.0);
+  assert.equal(lowFlags.usePbr, false);
+  assert.equal(lowFlags.usePostPipeline, false);
+  assert.equal(lowFlags.fxaaEnabled, false);
+  assert.ok(lowFlags.pigeonHiSeg < medFlags.pigeonHiSeg);
+  assert.ok(lowFlags.propTessellation < medFlags.propTessellation);
 });
+
+test('realistic Rock Pigeon vocal phrases produce organic low-formant syllables with throat trill', () => {
+  const classic = buildPigeonCooPhrase('classic', 1.0);
+  assert.equal(classic.length, 4);
+  for (const s of classic) {
+    assert.ok(s.fStartHz >= 220 && s.fStartHz <= 440, 'fundamental must stay in real pigeon crop range');
+    assert.ok(s.trillHz >= 22 && s.trillHz <= 42, 'throat trill must be in bioacoustic 22-42Hz range');
+    assert.ok(s.trillAmDepth > 0.1 && s.trillAmDepth < 0.6);
+    assert.ok(s.breathLevel > 0.15);
+  }
+  // Second syllable ("rroo") carries the strongest rolled throat trill
+  assert.ok(classic[1].trillAmDepth > classic[0].trillAmDepth);
+
+  const courtship = buildPigeonCooPhrase('courtship', 1.0);
+  assert.equal(courtship.length, 5);
+  const soft = buildPigeonCooPhrase('soft', 1.0);
+  assert.equal(soft.length, 2);
+  const grunt = buildPigeonCooPhrase('grunt', 1.0);
+  assert.equal(grunt.length, 2);
+  assert.ok(grunt[0].fStartHz < classic[0].fStartHz);
+});
+
 
 

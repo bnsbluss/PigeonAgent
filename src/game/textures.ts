@@ -1152,4 +1152,42 @@ export function createProceduralSkyEnvTexture(
   return cubeTex;
 }
 
+/**
+ * Generates a soft wispy radial alpha-feathered gunsmoke puff sprite (no hard box/polygon edges).
+ * Designed to stay lightweight, translucent, and never block the player's crosshair sightline.
+ */
+export function createGunsmokePuffTexture(scene: Scene): DynamicTexture {
+  const size = 128;
+  const tex = new DynamicTexture('gunsmokePuffTex', { width: size, height: size }, scene, true);
+  const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+  ctx.clearRect(0, 0, size, size);
+
+  const puffs = [
+    { x: 64, y: 64, r: 52, a: 0.42 },
+    { x: 52, y: 58, r: 36, a: 0.28 },
+    { x: 76, y: 60, r: 34, a: 0.26 },
+    { x: 60, y: 74, r: 34, a: 0.24 },
+    { x: 68, y: 50, r: 30, a: 0.22 },
+  ];
+
+  for (const puff of puffs) {
+    const grad = ctx.createRadialGradient(puff.x, puff.y, 2, puff.x, puff.y, puff.r);
+    grad.addColorStop(0, `rgba(240, 245, 252, ${puff.a})`);
+    grad.addColorStop(0.45, `rgba(218, 226, 236, ${puff.a * 0.55})`);
+    grad.addColorStop(0.78, `rgba(196, 206, 218, ${puff.a * 0.16})`);
+    grad.addColorStop(1, 'rgba(180, 192, 206, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(puff.x, puff.y, puff.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  tex.hasAlpha = true;
+  tex.update();
+  tex.wrapU = Texture.CLAMP_ADDRESSMODE;
+  tex.wrapV = Texture.CLAMP_ADDRESSMODE;
+  return tex;
+}
+
+
 

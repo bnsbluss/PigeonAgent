@@ -127,7 +127,7 @@ jobs:
       - name: Bump Android Version & Configure Landscape Lock, Fullscreen, WebView Audio, Gamepad Focus & Native Exit Bridge
         run: |
           APP_GRADLE="android/app/build.gradle"
-          VERSION_CODE=$(( ${{ github.run_number }} + 35 ))
+          VERSION_CODE=$(( ${{ github.run_number }} + 50 ))
           VERSION_NAME="1.4"
           if [ -f "$APP_GRADLE" ]; then
             sed -i "s/versionCode [0-9]\+/versionCode ${VERSION_CODE}/g" "$APP_GRADLE"

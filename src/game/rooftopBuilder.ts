@@ -170,21 +170,27 @@ export function buildRooftopWorld(
   scene.clearColor = new Color4(map.skyColor[0], map.skyColor[1], map.skyColor[2], 1.0);
   scene.fogMode = Scene.FOGMODE_EXP2;
   scene.fogColor = new Color3(map.fogColor[0], map.fogColor[1], map.fogColor[2]);
-  scene.fogDensity = map.fogDensity;
+  // Keep Low/Medium crisp and clear without heavy distant haze
+  scene.fogDensity = featureFlags.volumetricFog ? map.fogDensity : map.fogDensity * 0.55;
 
-  // Procedural Sky/Horizon/Ground CubeTexture IBL for physically-based metallic & wet reflections
-  const envTex = trackTex(
-    createProceduralSkyEnvTexture(
-      scene,
-      map.skyColor,
-      map.fogColor,
-      map.hemiGround,
-      map.sunDir,
-      map.sunColor,
-    ),
-  );
-  scene.environmentTexture = envTex;
-  scene.environmentIntensity = map.id === 'neon_district' ? 0.92 : 0.84;
+  // Procedural Sky/Horizon/Ground CubeTexture IBL only needed for PBR High tier
+  let envTex: BaseTexture | null = null;
+  if (featureFlags.usePbr) {
+    envTex = trackTex(
+      createProceduralSkyEnvTexture(
+        scene,
+        map.skyColor,
+        map.fogColor,
+        map.hemiGround,
+        map.sunDir,
+        map.sunColor,
+      ),
+    );
+    scene.environmentTexture = envTex;
+    scene.environmentIntensity = map.id === 'neon_district' ? 0.92 : 0.84;
+  } else {
+    scene.environmentTexture = null;
+  }
 
   const hemi = new HemisphericLight(`hemi_${map.id}`, new Vector3(0.15, 1, -0.2), scene);
   hemi.intensity = map.hemiIntensity * 0.92;
@@ -216,102 +222,172 @@ export function buildRooftopWorld(
     }
   };
 
-  // ==================== 1. PBR MATERIALS (ALBEDO + NORMAL + METALLIC-ROUGHNESS) ====================
+  // ==================== 1. MATERIALS: FULL PBR (HIGH) vs CRISP LOW-POLY (LOW/MEDIUM) ====================
   const configurePbrCommon = (mat: PBRMaterial): PBRMaterial => {
     mat.enableSpecularAntiAliasing = true;
     mat.environmentIntensity = 0.9;
     return mat;
   };
+  const mkLowPolyMat = (
+    name: string,
+    hex: string,
+    spec: number = 0.08,
+    tex?: import('@babylonjs/core').DynamicTexture,
+  ): StandardMaterial => {
+    const mat = trackMat(new StandardMaterial(name, scene));
+    if (tex) {
+      mat.diffuseTexture = tex;
+      mat.diffuseColor = Color3.FromHexString(hex);
+    } else {
+      mat.diffuseColor = Color3.FromHexString(hex);
+    }
+    mat.specularColor = new Color3(spec, spec, spec);
+    mat.specularPower = 24;
+    return mat;
+  };
 
-  // Rooftop Concrete Slab PBR (with dampness clearCoat & procedural normal/MR maps)
-  const roofMat = trackMat(configurePbrCommon(new PBRMaterial(`roofSlabPbr_${map.id}`, scene)));
-  roofMat.albedoTexture = trackTex(createConcreteRoofTexture(scene));
-  roofMat.albedoColor = Color3.FromHexString(map.roofTintHex);
-  const roofBump = trackTex(createConcreteNormalTexture(scene));
-  roofBump.level = 0.85;
-  roofMat.bumpTexture = roofBump;
-  roofMat.metallicTexture = trackTex(createConcreteMetallicRoughnessTexture(scene, map.wetness));
-  roofMat.useRoughnessFromMetallicTextureAlpha = false;
-  roofMat.useRoughnessFromMetallicTextureGreen = true;
-  roofMat.useMetallnessFromMetallicTextureBlue = true;
-  roofMat.metallic = 1.0;
-  roofMat.roughness = 1.0;
-  if (map.wetness > 0.45) {
-    roofMat.clearCoat.isEnabled = true;
-    roofMat.clearCoat.intensity = Math.min(0.85, (map.wetness - 0.3) * 0.95);
-    roofMat.clearCoat.roughness = Math.max(0.08, 0.34 - map.wetness * 0.24);
+  const isLowFlat = featureFlags.polyTier === 'lowpoly';
+  const usePbr = featureFlags.usePbr;
+
+  let roofMat: Material;
+  let concreteTrimMat: Material;
+  let brickMat: Material;
+  let hvacSideMat: Material;
+  let hvacTopMat: Material;
+  let penthouseMat: Material;
+  let doorMat: Material;
+  let crateMat: Material;
+  let darkSteelMat: Material;
+
+  if (usePbr) {
+    // Rooftop Concrete Slab PBR (with dampness clearCoat & procedural normal/MR maps)
+    const pbrRoof = trackMat(configurePbrCommon(new PBRMaterial(`roofSlabPbr_${map.id}`, scene)));
+    pbrRoof.albedoTexture = trackTex(createConcreteRoofTexture(scene));
+    pbrRoof.albedoColor = Color3.FromHexString(map.roofTintHex);
+    const roofBump = trackTex(createConcreteNormalTexture(scene));
+    roofBump.level = 0.85;
+    pbrRoof.bumpTexture = roofBump;
+    pbrRoof.metallicTexture = trackTex(createConcreteMetallicRoughnessTexture(scene, map.wetness));
+    pbrRoof.useRoughnessFromMetallicTextureAlpha = false;
+    pbrRoof.useRoughnessFromMetallicTextureGreen = true;
+    pbrRoof.useMetallnessFromMetallicTextureBlue = true;
+    pbrRoof.metallic = 1.0;
+    pbrRoof.roughness = 1.0;
+    if (map.wetness > 0.45) {
+      pbrRoof.clearCoat.isEnabled = true;
+      pbrRoof.clearCoat.intensity = Math.min(0.85, (map.wetness - 0.3) * 0.95);
+      pbrRoof.clearCoat.roughness = Math.max(0.08, 0.34 - map.wetness * 0.24);
+    }
+    roofMat = pbrRoof;
+
+    const pbrTrim = trackMat(configurePbrCommon(new PBRMaterial(`concreteTrimPbr_${map.id}`, scene)));
+    pbrTrim.albedoColor = Color3.FromHexString(map.penthouseTintHex).scale(0.86);
+    pbrTrim.metallic = 0.05;
+    pbrTrim.roughness = Math.max(0.32, 0.82 - map.wetness * 0.38);
+    concreteTrimMat = pbrTrim;
+
+    const pbrBrick = trackMat(configurePbrCommon(new PBRMaterial(`brickParapetPbr_${map.id}`, scene)));
+    const brickTex = trackTex(createBrickParapetTexture(scene));
+    brickTex.uScale = 16;
+    brickTex.vScale = 1;
+    pbrBrick.albedoTexture = brickTex;
+    pbrBrick.albedoColor = Color3.FromHexString(map.parapetTintHex);
+    const brickBump = trackTex(createBrickNormalTexture(scene));
+    brickBump.level = 0.95;
+    pbrBrick.bumpTexture = brickBump;
+    pbrBrick.metallic = 0.04;
+    pbrBrick.roughness = Math.max(0.42, 0.88 - map.wetness * 0.34);
+    brickMat = pbrBrick;
+
+    const pbrHvacSide = trackMat(configurePbrCommon(new PBRMaterial(`hvacSidePbr_${map.id}`, scene)));
+    pbrHvacSide.albedoTexture = trackTex(createHvacLouverTexture(scene));
+    const hvacBump = trackTex(createHvacNormalTexture(scene));
+    hvacBump.level = 0.9;
+    pbrHvacSide.bumpTexture = hvacBump;
+    pbrHvacSide.metallicTexture = trackTex(createHvacMetallicRoughnessTexture(scene));
+    pbrHvacSide.useRoughnessFromMetallicTextureAlpha = false;
+    pbrHvacSide.useRoughnessFromMetallicTextureGreen = true;
+    pbrHvacSide.useMetallnessFromMetallicTextureBlue = true;
+    pbrHvacSide.metallic = 1.0;
+    pbrHvacSide.roughness = 1.0;
+    hvacSideMat = pbrHvacSide;
+
+    const pbrHvacTop = trackMat(configurePbrCommon(new PBRMaterial(`hvacTopPbr_${map.id}`, scene)));
+    pbrHvacTop.albedoColor = Color3.FromHexString('#9aa4b0');
+    pbrHvacTop.metallic = 0.72;
+    pbrHvacTop.roughness = Math.max(0.18, 0.44 - map.wetness * 0.22);
+    hvacTopMat = pbrHvacTop;
+
+    const pbrPent = trackMat(configurePbrCommon(new PBRMaterial(`penthousePbr_${map.id}`, scene)));
+    pbrPent.albedoTexture = trackTex(createPenthouseWallTexture(scene));
+    pbrPent.albedoColor = Color3.FromHexString(map.penthouseTintHex);
+    const pentBump = trackTex(createPenthouseNormalTexture(scene));
+    pentBump.level = 0.78;
+    pbrPent.bumpTexture = pentBump;
+    pbrPent.metallic = 0.06;
+    pbrPent.roughness = Math.max(0.36, 0.8 - map.wetness * 0.34);
+    penthouseMat = pbrPent;
+
+    const pbrDoor = trackMat(configurePbrCommon(new PBRMaterial(`penthouseDoorPbr_${map.id}`, scene)));
+    pbrDoor.albedoColor = Color3.FromHexString('#576270');
+    pbrDoor.metallic = 0.78;
+    pbrDoor.roughness = Math.max(0.22, 0.42 - map.wetness * 0.14);
+    doorMat = pbrDoor;
+
+    const pbrCrate = trackMat(configurePbrCommon(new PBRMaterial(`cratePbr_${map.id}`, scene)));
+    pbrCrate.albedoColor = Color3.FromHexString(map.crateHex);
+    pbrCrate.metallic = 0.06;
+    pbrCrate.roughness = Math.max(0.45, 0.84 - map.wetness * 0.26);
+    crateMat = pbrCrate;
+
+    const pbrSteel = trackMat(configurePbrCommon(new PBRMaterial(`darkSteelPbr_${map.id}`, scene)));
+    pbrSteel.albedoColor = Color3.FromHexString('#313842');
+    pbrSteel.metallic = 0.86;
+    pbrSteel.roughness = Math.max(0.18, 0.38 - map.wetness * 0.16);
+    darkSteelMat = pbrSteel;
+  } else {
+    // Crisp Low-Poly & Med-Poly lightweight StandardMaterials (sharp, zero blurry bump/clearcoat)
+    const roofTex = isLowFlat ? undefined : trackTex(createConcreteRoofTexture(scene));
+    roofMat = mkLowPolyMat(
+      `roofSlabLp_${map.id}`,
+      isLowFlat ? Color3.FromHexString(map.roofTintHex).scale(0.54).toHexString() : map.roofTintHex,
+      0.04,
+      roofTex,
+    );
+    concreteTrimMat = mkLowPolyMat(
+      `concreteTrimLp_${map.id}`,
+      Color3.FromHexString(map.penthouseTintHex).scale(isLowFlat ? 0.62 : 0.78).toHexString(),
+      0.05,
+    );
+    let lpBrickTex: import('@babylonjs/core').DynamicTexture | undefined;
+    if (!isLowFlat) {
+      lpBrickTex = trackTex(createBrickParapetTexture(scene));
+      lpBrickTex.uScale = 16;
+      lpBrickTex.vScale = 1;
+    }
+    brickMat = mkLowPolyMat(
+      `brickParapetLp_${map.id}`,
+      isLowFlat ? '#864f41' : map.parapetTintHex,
+      0.04,
+      lpBrickTex,
+    );
+    hvacSideMat = mkLowPolyMat(
+      `hvacSideLp_${map.id}`,
+      isLowFlat ? '#73808e' : '#ffffff',
+      0.14,
+      isLowFlat ? undefined : trackTex(createHvacLouverTexture(scene)),
+    );
+    hvacTopMat = mkLowPolyMat(`hvacTopLp_${map.id}`, isLowFlat ? '#828e9b' : '#9aa4b0', 0.18);
+    penthouseMat = mkLowPolyMat(
+      `penthouseLp_${map.id}`,
+      isLowFlat ? Color3.FromHexString(map.penthouseTintHex).scale(0.68).toHexString() : map.penthouseTintHex,
+      0.05,
+      isLowFlat ? undefined : trackTex(createPenthouseWallTexture(scene)),
+    );
+    doorMat = mkLowPolyMat(`penthouseDoorLp_${map.id}`, '#4c5765', 0.18);
+    crateMat = mkLowPolyMat(`crateLp_${map.id}`, map.crateHex, 0.05);
+    darkSteelMat = mkLowPolyMat(`darkSteelLp_${map.id}`, '#313842', 0.24);
   }
-
-  // Concrete Trim & Parapet Caps PBR
-  const concreteTrimMat = trackMat(
-    configurePbrCommon(new PBRMaterial(`concreteTrimPbr_${map.id}`, scene)),
-  );
-  concreteTrimMat.albedoColor = Color3.FromHexString(map.penthouseTintHex).scale(0.86);
-  concreteTrimMat.metallic = 0.05;
-  concreteTrimMat.roughness = Math.max(0.32, 0.82 - map.wetness * 0.38);
-
-  // Brick Parapet Wall PBR (Albedo + Normal Map)
-  const brickMat = trackMat(configurePbrCommon(new PBRMaterial(`brickParapetPbr_${map.id}`, scene)));
-  const brickTex = trackTex(createBrickParapetTexture(scene));
-  brickTex.uScale = 16;
-  brickTex.vScale = 1;
-  brickMat.albedoTexture = brickTex;
-  brickMat.albedoColor = Color3.FromHexString(map.parapetTintHex);
-  const brickBump = trackTex(createBrickNormalTexture(scene));
-  brickBump.level = 0.95;
-  brickMat.bumpTexture = brickBump;
-  brickMat.metallic = 0.04;
-  brickMat.roughness = Math.max(0.42, 0.88 - map.wetness * 0.34);
-
-  // Galvanized Steel HVAC Louver PBR (Albedo + Normal + Metallic-Roughness)
-  const hvacSideMat = trackMat(configurePbrCommon(new PBRMaterial(`hvacSidePbr_${map.id}`, scene)));
-  hvacSideMat.albedoTexture = trackTex(createHvacLouverTexture(scene));
-  const hvacBump = trackTex(createHvacNormalTexture(scene));
-  hvacBump.level = 0.9;
-  hvacSideMat.bumpTexture = hvacBump;
-  hvacSideMat.metallicTexture = trackTex(createHvacMetallicRoughnessTexture(scene));
-  hvacSideMat.useRoughnessFromMetallicTextureAlpha = false;
-  hvacSideMat.useRoughnessFromMetallicTextureGreen = true;
-  hvacSideMat.useMetallnessFromMetallicTextureBlue = true;
-  hvacSideMat.metallic = 1.0;
-  hvacSideMat.roughness = 1.0;
-
-  const hvacTopMat = trackMat(configurePbrCommon(new PBRMaterial(`hvacTopPbr_${map.id}`, scene)));
-  hvacTopMat.albedoColor = Color3.FromHexString('#9aa4b0');
-  hvacTopMat.metallic = 0.72;
-  hvacTopMat.roughness = Math.max(0.18, 0.44 - map.wetness * 0.22);
-
-  // Architectural Formwork Penthouse Wall PBR
-  const penthouseMat = trackMat(
-    configurePbrCommon(new PBRMaterial(`penthousePbr_${map.id}`, scene)),
-  );
-  penthouseMat.albedoTexture = trackTex(createPenthouseWallTexture(scene));
-  penthouseMat.albedoColor = Color3.FromHexString(map.penthouseTintHex);
-  const pentBump = trackTex(createPenthouseNormalTexture(scene));
-  pentBump.level = 0.78;
-  penthouseMat.bumpTexture = pentBump;
-  penthouseMat.metallic = 0.06;
-  penthouseMat.roughness = Math.max(0.36, 0.8 - map.wetness * 0.34);
-
-  // Brushed Steel Utility Door PBR
-  const doorMat = trackMat(configurePbrCommon(new PBRMaterial(`penthouseDoorPbr_${map.id}`, scene)));
-  doorMat.albedoColor = Color3.FromHexString('#576270');
-  doorMat.metallic = 0.78;
-  doorMat.roughness = Math.max(0.22, 0.42 - map.wetness * 0.14);
-
-  // Wooden / Planter Crate PBR
-  const crateMat = trackMat(configurePbrCommon(new PBRMaterial(`cratePbr_${map.id}`, scene)));
-  crateMat.albedoColor = Color3.FromHexString(map.crateHex);
-  crateMat.metallic = 0.06;
-  crateMat.roughness = Math.max(0.45, 0.84 - map.wetness * 0.26);
-
-  // Dark Structural Steel PBR (Poles, Frames, Straps)
-  const darkSteelMat = trackMat(
-    configurePbrCommon(new PBRMaterial(`darkSteelPbr_${map.id}`, scene)),
-  );
-  darkSteelMat.albedoColor = Color3.FromHexString('#313842');
-  darkSteelMat.metallic = 0.86;
-  darkSteelMat.roughness = Math.max(0.18, 0.38 - map.wetness * 0.16);
 
   // Power Cables
   const wireMat = trackMat(new StandardMaterial(`wireMat_${map.id}`, scene));
@@ -345,12 +421,15 @@ export function buildRooftopWorld(
   );
   trimLightMat.disableLighting = true;
 
-  const brickDebrisMat = trackMat(
-    configurePbrCommon(new PBRMaterial(`brickDebrisPbr_${map.id}`, scene)),
-  );
-  brickDebrisMat.albedoColor = Color3.FromHexString('#9a5443');
-  brickDebrisMat.metallic = 0.03;
-  brickDebrisMat.roughness = 0.85;
+  const brickDebrisMat: Material = usePbr
+    ? (() => {
+        const m = trackMat(configurePbrCommon(new PBRMaterial(`brickDebrisPbr_${map.id}`, scene)));
+        m.albedoColor = Color3.FromHexString('#9a5443');
+        m.metallic = 0.03;
+        m.roughness = 0.85;
+        return m;
+      })()
+    : mkLowPolyMat(`brickDebrisLp_${map.id}`, '#9a5443', 0.05);
 
   const crumbMat = trackMat(new StandardMaterial(`crumbMat_${map.id}`, scene));
   crumbMat.diffuseColor = Color3.FromHexString('#e8d49c');
@@ -567,12 +646,19 @@ export function buildRooftopWorld(
       const fanRing = trackMesh(
         MeshBuilder.CreateCylinder(
           `${ob.id}_fan`,
-          { diameter: Math.min(w, d) * 0.58, height: 0.06, tessellation: 10 },
+          {
+            diameter: Math.min(w, d) * 0.58,
+            height: 0.06,
+            tessellation: featureFlags.propTessellation,
+          },
           scene,
         ),
         true,
         true,
       );
+      if (featureFlags.flatShaded) {
+        fanRing.convertToFlatShadedMesh();
+      }
       fanRing.position.set(cx, ob.height + 0.03, cz);
       fanRing.material = darkSteelMat;
     } else if (ob.kind === 'crate') {
@@ -700,12 +786,18 @@ export function buildRooftopWorld(
       const crumb = trackMesh(
         MeshBuilder.CreateSphere(
           `crumb_${idx}_${k}`,
-          { diameter: 0.11 + (k === 0 ? 0.02 : 0), segments: 8 },
+          {
+            diameter: 0.11 + (k === 0 ? 0.02 : 0),
+            segments: featureFlags.flatShaded ? 4 : 8,
+          },
           scene,
         ),
         false,
         false,
       );
+      if (featureFlags.flatShaded) {
+        crumb.convertToFlatShadedMesh();
+      }
       crumb.position.set(cx + Math.cos(angle) * rad, 0.035, cz + Math.sin(angle) * rad);
       crumb.scaling.set(1.2, 0.55, 0.9);
       crumb.material = crumbMat;
@@ -764,13 +856,25 @@ export function buildRooftopWorld(
           ? 0.7
           : 0.25;
 
-  const facadeMats = map.facadePalettes.map(([wallHex, winHex], idx) => {
+  const facadeMats: Material[] = map.facadePalettes.map(([wallHex, winHex], idx) => {
     const cols = 4 + (idx % 2);
     const rows = 8 + (idx % 3);
-    const m = trackMat(configurePbrCommon(new PBRMaterial(`cityPbr_${map.id}_${idx}`, scene)));
-    m.albedoTexture = trackTex(
+    const facadeTex = trackTex(
       createCityFacadeTexture(scene, `cityTex_${map.id}_${idx}`, wallHex, winHex, cols, rows),
     );
+    if (!usePbr) {
+      const m = trackMat(new StandardMaterial(`cityLp_${map.id}_${idx}`, scene));
+      m.diffuseTexture = facadeTex;
+      m.specularColor = new Color3(0.08, 0.08, 0.08);
+      if (map.id === 'neon_district' || map.id === 'sunset_dock') {
+        m.emissiveTexture = facadeTex;
+        m.emissiveColor = new Color3(0.28, 0.32, 0.42);
+      }
+      return m;
+    }
+
+    const m = trackMat(configurePbrCommon(new PBRMaterial(`cityPbr_${map.id}_${idx}`, scene)));
+    m.albedoTexture = facadeTex;
     m.metallic = 0.22;
     m.roughness = Math.max(0.32, 0.72 - map.wetness * 0.25);
 
@@ -874,51 +978,53 @@ export function buildRooftopWorld(
   streetPlane.material = streetMat;
   streetPlane.isPickable = false;
 
-  // ==================== 2. PLANAR REFLECTIONS (MIRRORTEXTURE ON ROOFTOP PUDDLES) ====================
+  // ==================== 2. PLANAR REFLECTIONS (HIGH TIER ONLY) ====================
   let mirrorTexture: MirrorTexture | null = null;
   let puddleMesh: Mesh | null = null;
   const dynamicReflectiveSet = new Set<AbstractMesh>();
 
-  const mirrorY = 0.015;
-  mirrorTexture = new MirrorTexture(
-    `roofPlanarMirror_${map.id}`,
-    featureFlags.mirrorResolution,
-    scene,
-    true,
-  );
-  mirrorTexture.mirrorPlane = new Plane(0, -1, 0, -mirrorY);
-  mirrorTexture.level = Math.min(0.95, 0.42 + map.wetness * 0.56);
-  mirrorTexture.adaptiveBlurKernel = map.wetness > 0.7 ? 10 : 14;
-  mirrorTexture.refreshRate = featureFlags.mirrorRefreshRate;
-  mirrorTexture.renderList = [...reflectiveStaticMeshes];
-  trackTex(mirrorTexture);
-
-  const puddleMaskTex = trackTex(createPuddleMaskTexture(scene, map.wetness));
-  const puddleMat = trackMat(new StandardMaterial(`puddlePlanarMat_${map.id}`, scene));
-  puddleMat.diffuseColor = Color3.FromHexString(map.roofTintHex).scale(0.18);
-  puddleMat.emissiveColor = new Color3(0.03, 0.04, 0.06);
-  puddleMat.specularColor = new Color3(0.5, 0.55, 0.65);
-  puddleMat.specularPower = 72;
-  puddleMat.reflectionTexture = mirrorTexture;
-  puddleMat.opacityTexture = puddleMaskTex;
-  puddleMat.alpha = Math.min(0.88, 0.38 + map.wetness * 0.52);
-  puddleMat.needDepthPrePass = false;
-  puddleMat.zOffset = -2;
-
-  puddleMesh = trackMesh(
-    MeshBuilder.CreateGround(
-      `puddlePlanarPlane_${map.id}`,
-      { width: roofW - 1.5, height: roofD - 1.5, subdivisions: 1 },
+  if (featureFlags.planarReflections) {
+    const mirrorY = 0.015;
+    mirrorTexture = new MirrorTexture(
+      `roofPlanarMirror_${map.id}`,
+      featureFlags.mirrorResolution,
       scene,
-    ),
-    true,
-    false,
-  );
-  puddleMesh.position.y = mirrorY;
-  puddleMesh.material = puddleMat;
-  puddleMesh.isPickable = false;
-  puddleMesh.receiveShadows = false;
-  puddleMesh.setEnabled(featureFlags.planarReflections);
+      true,
+    );
+    mirrorTexture.mirrorPlane = new Plane(0, -1, 0, -mirrorY);
+    mirrorTexture.level = Math.min(0.95, 0.42 + map.wetness * 0.56);
+    mirrorTexture.adaptiveBlurKernel = map.wetness > 0.7 ? 10 : 14;
+    mirrorTexture.refreshRate = featureFlags.mirrorRefreshRate;
+    mirrorTexture.renderList = [...reflectiveStaticMeshes];
+    trackTex(mirrorTexture);
+
+    const puddleMaskTex = trackTex(createPuddleMaskTexture(scene, map.wetness));
+    const puddleMat = trackMat(new StandardMaterial(`puddlePlanarMat_${map.id}`, scene));
+    puddleMat.diffuseColor = Color3.FromHexString(map.roofTintHex).scale(0.18);
+    puddleMat.emissiveColor = new Color3(0.03, 0.04, 0.06);
+    puddleMat.specularColor = new Color3(0.5, 0.55, 0.65);
+    puddleMat.specularPower = 72;
+    puddleMat.reflectionTexture = mirrorTexture;
+    puddleMat.opacityTexture = puddleMaskTex;
+    puddleMat.alpha = Math.min(0.88, 0.38 + map.wetness * 0.52);
+    puddleMat.needDepthPrePass = false;
+    puddleMat.zOffset = -2;
+
+    puddleMesh = trackMesh(
+      MeshBuilder.CreateGround(
+        `puddlePlanarPlane_${map.id}`,
+        { width: roofW - 1.5, height: roofD - 1.5, subdivisions: 1 },
+        scene,
+      ),
+      true,
+      false,
+    );
+    puddleMesh.position.y = mirrorY;
+    puddleMesh.material = puddleMat;
+    puddleMesh.isPickable = false;
+    puddleMesh.receiveShadows = false;
+    puddleMesh.setEnabled(true);
+  }
 
   const registerReflectiveMeshes = (meshes: AbstractMesh[]): void => {
     if (!mirrorTexture || !mirrorTexture.renderList) return;
@@ -953,60 +1059,61 @@ export function buildRooftopWorld(
     if (mirrorTexture) {
       mirrorTexture.refreshRate = enabled
         ? featureFlags.mirrorRefreshRate
-        : -1; // stop rendering when disabled on low quality
+        : -1;
     }
   };
 
-  // ==================== 4. VOLUMETRIC FOG: DRIFTING CHASM MIST & GOD-RAY SHAFTS ====================
+  // ==================== 4. VOLUMETRIC FOG: DRIFTING CHASM MIST & GOD-RAY SHAFTS (HIGH TIER) ====================
   const mistStates: DriftMistState[] = [];
   const shaftStates: ShaftState[] = [];
 
-  const mistTex = trackTex(createVolumetricMistTexture(scene));
-  const mistMat = trackMat(new StandardMaterial(`volMistMat_${map.id}`, scene));
-  mistMat.diffuseTexture = mistTex;
-  mistMat.useAlphaFromDiffuseTexture = true;
-  mistMat.emissiveColor = new Color3(map.fogColor[0], map.fogColor[1], map.fogColor[2]);
-  mistMat.diffuseColor = Color3.Black();
-  mistMat.disableLighting = true;
-  mistMat.backFaceCulling = false;
-  mistMat.alpha = map.id === 'industrial_mill' ? 0.34 : map.id === 'neon_district' ? 0.24 : 0.2;
-  mistMat.needDepthPrePass = false;
+  if (featureFlags.volumetricFog) {
+    const mistTex = trackTex(createVolumetricMistTexture(scene));
+    const mistMat = trackMat(new StandardMaterial(`volMistMat_${map.id}`, scene));
+    mistMat.diffuseTexture = mistTex;
+    mistMat.useAlphaFromDiffuseTexture = true;
+    mistMat.emissiveColor = new Color3(map.fogColor[0], map.fogColor[1], map.fogColor[2]);
+    mistMat.diffuseColor = Color3.Black();
+    mistMat.disableLighting = true;
+    mistMat.backFaceCulling = false;
+    mistMat.alpha = map.id === 'industrial_mill' ? 0.34 : map.id === 'neon_district' ? 0.24 : 0.2;
+    mistMat.needDepthPrePass = false;
 
-  // Drifting volumetric fog sheets hovering in the urban chasm around the rooftop perimeter
-  const mistPlacements: Array<[number, number, number, number, number]> = [
-    [0, -4.5, map.roofHalfD + 16, 68, 22],
-    [-map.roofHalfW - 16, -3.5, 4, 58, 20],
-    [map.roofHalfW + 16, -3.8, -2, 58, 20],
-    [0, -5.2, -map.roofHalfD - 16, 64, 22],
-    [-18, 2.8, map.roofHalfD + 28, 54, 18],
-    [20, 3.2, map.roofHalfD + 26, 54, 18],
-  ];
-  mistPlacements.forEach(([mx, my, mz, mw, mh], idx) => {
-    const plane = trackMesh(
-      MeshBuilder.CreatePlane(`volMist_${idx}`, { width: mw, height: mh }, scene),
-      false,
-      false,
-    );
-    plane.position.set(mx, my, mz);
-    plane.billboardMode = Mesh.BILLBOARDMODE_Y;
-    plane.material = mistMat;
-    plane.isPickable = false;
-    plane.renderingGroupId = 0;
-    mistStates.push({
-      mesh: plane,
-      baseX: mx,
-      baseY: my,
-      baseZ: mz,
-      speedX: (idx % 2 === 0 ? 1 : -1) * (0.45 + idx * 0.08),
-      speedZ: (idx % 3 === 0 ? 0.25 : -0.2),
-      phase: idx * 1.17,
+    const mistPlacements: Array<[number, number, number, number, number]> = [
+      [0, -4.5, map.roofHalfD + 16, 68, 22],
+      [-map.roofHalfW - 16, -3.5, 4, 58, 20],
+      [map.roofHalfW + 16, -3.8, -2, 58, 20],
+      [0, -5.2, -map.roofHalfD - 16, 64, 22],
+      [-18, 2.8, map.roofHalfD + 28, 54, 18],
+      [20, 3.2, map.roofHalfD + 26, 54, 18],
+    ];
+    mistPlacements.forEach(([mx, my, mz, mw, mh], idx) => {
+      const plane = trackMesh(
+        MeshBuilder.CreatePlane(`volMist_${idx}`, { width: mw, height: mh }, scene),
+        false,
+        false,
+      );
+      plane.position.set(mx, my, mz);
+      plane.billboardMode = Mesh.BILLBOARDMODE_Y;
+      plane.material = mistMat;
+      plane.isPickable = false;
+      plane.renderingGroupId = 0;
+      mistStates.push({
+        mesh: plane,
+        baseX: mx,
+        baseY: my,
+        baseZ: mz,
+        speedX: (idx % 2 === 0 ? 1 : -1) * (0.45 + idx * 0.08),
+        speedZ: (idx % 3 === 0 ? 0.25 : -0.2),
+        phase: idx * 1.17,
+      });
     });
-  });
+  }
 
-  // Volumetric angled God-Ray light shafts streaming from the sun / skyline beacons
-  const beamTex = trackTex(createVolumetricBeamTexture(scene));
+  // Volumetric angled God-Ray light shafts streaming from the sun / skyline beacons (High tier)
+  const beamTex = featureFlags.volumetricShaftCount > 0 ? trackTex(createVolumetricBeamTexture(scene)) : null;
   const sunYaw = Math.atan2(-map.sunDir[0], -map.sunDir[2]);
-  const shaftCount = featureFlags.volumetricShaftCount;
+  const shaftCount = beamTex ? featureFlags.volumetricShaftCount : 0;
 
   for (let i = 0; i < shaftCount; i++) {
     const shaftMat = trackMat(new StandardMaterial(`volShaftMat_${map.id}_${i}`, scene));
@@ -1260,7 +1367,7 @@ export function buildRooftopWorld(
   }
 
   const dispose = (): void => {
-    if (scene.environmentTexture === envTex) {
+    if (envTex && scene.environmentTexture === envTex) {
       scene.environmentTexture = null;
     }
     if (shadowGenerator) {

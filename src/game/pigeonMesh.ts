@@ -8,6 +8,7 @@ import {
   Vector3,
 } from '@babylonjs/core';
 import type { PigeonEmoteId } from './emotes';
+import type { PolyTier } from './rules';
 import {
   createPigeonNeckIridescentTexture,
   createPigeonPlumageBumpTexture,
@@ -279,6 +280,7 @@ function mergeJointParts(
   parent: TransformNode,
   name: string,
   allMeshes: Mesh[],
+  flatShaded: boolean = false,
 ): Mesh {
   for (const p of parts) {
     p.parent = null;
@@ -287,12 +289,18 @@ function mergeJointParts(
   const merged = Mesh.MergeMeshes(parts, true, true, undefined, false, true);
   if (merged) {
     merged.name = name;
+    if (flatShaded) {
+      merged.convertToFlatShadedMesh();
+    }
     merged.parent = parent;
     merged.isPickable = false;
     allMeshes.push(merged);
     return merged;
   }
   for (const p of parts) {
+    if (flatShaded) {
+      p.convertToFlatShadedMesh();
+    }
     p.parent = parent;
     p.isPickable = false;
     allMeshes.push(p);
@@ -301,9 +309,8 @@ function mergeJointParts(
 }
 
 /**
- * Constructs a lifelike, smoothly contoured Rock Pigeon rig with textured
- * overlapping plumage, iridescent neck collar, curved multi-layered feathered wings,
- * fanned tail rectrices, feathered thigh cuffs, and 3-toe coral feet.
+ * Constructs a Rock Pigeon rig supporting crisp Low-Poly (low/medium graphics)
+ * and smooth sculpted High-Poly (high graphics) modes.
  */
 export function createPigeonRig(
   scene: Scene,
@@ -315,15 +322,56 @@ export function createPigeonRig(
     archetype?: AgentArchetype;
     colorVariant?: number;
     mobileOptimized?: boolean;
+    polyTier?: PolyTier;
   } = {},
 ): PigeonRig {
   const root = new TransformNode(`pigeon_${id}`, scene);
   const allMeshes: Mesh[] = [];
 
-  // Smooth high-tessellation organic curves (no blocky facets!)
-  const hiSeg = options.isPlayer ? 18 : options.mobileOptimized ? 10 : 14;
-  const midSeg = options.isPlayer ? 14 : options.mobileOptimized ? 8 : 11;
-  const lowSeg = options.isPlayer ? 10 : 7;
+  const polyTier: PolyTier = options.polyTier ?? 'highpoly';
+  const flatShaded = polyTier !== 'highpoly';
+
+  // Crisp Low-Poly on Low/Medium graphics vs smooth high-tessellation on High graphics
+  const hiSeg =
+    polyTier === 'lowpoly'
+      ? 5
+      : polyTier === 'medpoly'
+        ? 7
+        : options.isPlayer
+          ? 18
+          : options.mobileOptimized
+            ? 10
+            : 14;
+  const midSeg =
+    polyTier === 'lowpoly'
+      ? 4
+      : polyTier === 'medpoly'
+        ? 5
+        : options.isPlayer
+          ? 14
+          : options.mobileOptimized
+            ? 8
+            : 11;
+  const lowSeg =
+    polyTier === 'lowpoly'
+      ? 4
+      : polyTier === 'medpoly'
+        ? 5
+        : options.isPlayer
+          ? 10
+          : 7;
+  const secWingCount = polyTier === 'lowpoly' ? 0 : polyTier === 'medpoly' ? 1 : 3;
+  const primaryCount =
+    polyTier === 'lowpoly'
+      ? 3
+      : polyTier === 'medpoly'
+        ? 4
+        : options.mobileOptimized && !options.isPlayer
+          ? 5
+          : 6;
+  const tailAngles =
+    polyTier === 'highpoly' ? [-0.24, -0.12, 0, 0.12, 0.24] : [-0.2, 0, 0.2];
+  const weaponTess = polyTier === 'lowpoly' ? 5 : polyTier === 'medpoly' ? 6 : 8;
 
   // Soft contact shadow disc grounded cleanly above rooftop concrete
   const shadowDisc = MeshBuilder.CreateGround(
@@ -350,12 +398,15 @@ export function createPigeonRig(
         ? bank.bodyVariantB
         : bank.bodyDefault;
 
-  // 1. Smooth pear-shaped contoured organic torso (kept separate for instant hitFlash swap)
+  // 1. Contoured torso (kept separate for instant hitFlash swap; flat-shaded in low-poly modes)
   const bodyMesh = MeshBuilder.CreateSphere(
     `pigeon_torso_${id}`,
     { diameter: 0.58, segments: hiSeg },
     scene,
   );
+  if (flatShaded) {
+    bodyMesh.convertToFlatShadedMesh();
+  }
   bodyMesh.scaling.set(0.88, 0.94, 1.38);
   bodyMesh.rotation.x = -0.22;
   bodyMesh.material = originalBodyMat;
@@ -429,7 +480,7 @@ export function createPigeonRig(
     bodyAccentParts.push(thigh);
   }
 
-  mergeJointParts(bodyAccentParts, bodyPivot, `pigeon_bodyAccents_${id}`, allMeshes);
+  mergeJointParts(bodyAccentParts, bodyPivot, `pigeon_bodyAccents_${id}`, allMeshes, flatShaded);
 
   // 2. Smooth Articulated Head Pivot (merged into 1 draw call!)
   const headPivot = new TransformNode(`pigeon_headPivot_${id}`, scene);
@@ -489,14 +540,14 @@ export function createPigeonRig(
 
     const pupil = MeshBuilder.CreateSphere(
       `pigeon_pupil_${side > 0 ? 'r' : 'l'}_${id}`,
-      { diameter: 0.028, segments: 8 },
+      { diameter: 0.028, segments: Math.min(8, lowSeg) },
       scene,
     );
     pupil.position.set(side * 0.134, 0.032, 0.062);
     pupil.material = bank.eyePupil;
     headParts.push(pupil);
   }
-  mergeJointParts(headParts, headPivot, `pigeon_headMerged_${id}`, allMeshes);
+  mergeJointParts(headParts, headPivot, `pigeon_headMerged_${id}`, allMeshes, flatShaded);
 
   // 2b. Secret-Agent Sunglasses & Handlebar Mustache (visible ONLY when detected/revealed!)
   const agentAccessoriesNode = new TransformNode(`pigeon_agentAcc_${id}`, scene);
@@ -699,8 +750,8 @@ export function createPigeonRig(
     covert.material = bank.wingCovert;
     shoulderParts.push(covert);
 
-    // Secondary overlapping covert scallop row for rich organic feather depth
-    for (let s = 0; s < 3; s++) {
+    // Secondary overlapping covert scallop row (reduced/omitted in low-poly tiers for lean geometry)
+    for (let s = 0; s < secWingCount; s++) {
       const sc = MeshBuilder.CreateSphere(
         `pigeon_wingSec_${side}_${s}_${id}`,
         { diameter: 0.19, segments: midSeg },
@@ -720,6 +771,7 @@ export function createPigeonRig(
       shoulder,
       `pigeon_wingShoulderMerged_${side}_${id}`,
       allMeshes,
+      flatShaded,
     );
 
     const outer = new TransformNode(
@@ -729,9 +781,8 @@ export function createPigeonRig(
     outer.parent = shoulder;
     outer.position.set(side * 0.04, -0.03, -0.14);
 
-    // 6 smooth, curved, finely tapered primary flight feathers fanned organically
+    // Primary flight feathers fanned organically (3 in lowpoly, 4 in medpoly, 6 in highpoly)
     const featherParts: Mesh[] = [];
-    const primaryCount = options.mobileOptimized && !options.isPlayer ? 5 : 6;
     for (let f = 0; f < primaryCount; f++) {
       const feather = MeshBuilder.CreateSphere(
         `pigeon_feather_${side}_${f}_${id}`,
@@ -756,6 +807,7 @@ export function createPigeonRig(
       outer,
       `pigeon_wingOuterMerged_${side}_${id}`,
       allMeshes,
+      flatShaded,
     );
 
     return { shoulder, outer };
@@ -764,28 +816,28 @@ export function createPigeonRig(
   const leftWing = buildLayeredWing(-1);
   const rightWing = buildLayeredWing(1);
 
-  // 4. Layered Fanned Tail Rectrices (5 smooth overlapping feathers merged into 1 draw call)
+  // 4. Layered Fanned Tail Rectrices (3 in low/medpoly, 5 in highpoly)
   const tailPivot = new TransformNode(`pigeon_tailPivot_${id}`, scene);
   tailPivot.parent = bodyPivot;
   tailPivot.position.set(0, -0.105, -0.34);
 
   const tailParts: Mesh[] = [];
-  const tailAngles = [-0.24, -0.12, 0, 0.12, 0.24];
+  const midTailIdx = Math.floor(tailAngles.length / 2);
   tailAngles.forEach((ang, idx) => {
     const plume = MeshBuilder.CreateSphere(
       `pigeon_tailPlume_${idx}_${id}`,
       { diameter: 0.155, segments: lowSeg },
       scene,
     );
-    const centerBoost = idx === 2 ? 1.06 : idx === 1 || idx === 3 ? 1.0 : 0.92;
-    plume.scaling.set(0.56, 0.14, 2.15 * centerBoost);
-    plume.position.set(Math.sin(ang) * 0.11, -0.042 - Math.abs(idx - 2) * 0.005, -0.17);
+    const centerBoost = idx === midTailIdx ? 1.06 : 0.96;
+    plume.scaling.set(polyTier === 'highpoly' ? 0.56 : 0.72, 0.14, 2.15 * centerBoost);
+    plume.position.set(Math.sin(ang) * 0.11, -0.042 - Math.abs(idx - midTailIdx) * 0.005, -0.17);
     plume.rotation.x = -0.29;
     plume.rotation.y = ang;
     plume.material = bank.wingPrimary;
     tailParts.push(plume);
   });
-  mergeJointParts(tailParts, tailPivot, `pigeon_tailMerged_${id}`, allMeshes);
+  mergeJointParts(tailParts, tailPivot, `pigeon_tailMerged_${id}`, allMeshes, flatShaded);
 
   // 5. Coral-Red Legs & Splayed 3-Toe Bird Feet (merged into 1 mesh per leg)
   const buildLeg = (side: -1 | 1): TransformNode => {
@@ -815,7 +867,7 @@ export function createPigeonRig(
     toeSpecs.forEach(([rotY, zOff, len], tIdx) => {
       const toe = MeshBuilder.CreateCylinder(
         `pigeon_toe_${side}_${tIdx}_${id}`,
-        { diameterTop: 0.015, diameterBottom: 0.024, height: len, tessellation: 6 },
+        { diameterTop: 0.015, diameterBottom: 0.024, height: len, tessellation: Math.min(6, lowSeg) },
         scene,
       );
       toe.rotation.x = Math.PI * 0.5;
@@ -825,7 +877,7 @@ export function createPigeonRig(
       legParts.push(toe);
     });
 
-    mergeJointParts(legParts, legPivot, `pigeon_legMerged_${side}_${id}`, allMeshes);
+    mergeJointParts(legParts, legPivot, `pigeon_legMerged_${side}_${id}`, allMeshes, flatShaded);
     return legPivot;
   };
 
@@ -842,7 +894,7 @@ export function createPigeonRig(
   if (options.isPlayer || options.isRemotePlayer) {
     // (a) SNIPER
     const sniperParts: Mesh[] = [];
-    const sBarrel = MeshBuilder.CreateCylinder(`sniper_b_${id}`, { diameter: 0.044, height: 0.72, tessellation: 8 }, scene);
+    const sBarrel = MeshBuilder.CreateCylinder(`sniper_b_${id}`, { diameter: 0.044, height: 0.72, tessellation: weaponTess }, scene);
     sBarrel.rotation.x = Math.PI * 0.5;
     sBarrel.position.set(0, 0.06, 0.28);
     sBarrel.material = bank.gunMetal;
@@ -858,17 +910,17 @@ export function createPigeonRig(
     sStock.material = bank.gunWood;
     sniperParts.push(sStock);
 
-    const sScope = MeshBuilder.CreateCylinder(`sniper_scope_${id}`, { diameter: 0.056, height: 0.28, tessellation: 8 }, scene);
+    const sScope = MeshBuilder.CreateCylinder(`sniper_scope_${id}`, { diameter: 0.056, height: 0.28, tessellation: weaponTess }, scene);
     sScope.rotation.x = Math.PI * 0.5;
     sScope.position.set(0, 0.125, 0.06);
     sScope.material = bank.gunMetal;
     sniperParts.push(sScope);
 
-    weaponMeshes.sniper = mergeJointParts(sniperParts, gunNode, `pigeon_w_sniper_${id}`, allMeshes);
+    weaponMeshes.sniper = mergeJointParts(sniperParts, gunNode, `pigeon_w_sniper_${id}`, allMeshes, flatShaded);
 
     // (b) AK-47
     const akParts: Mesh[] = [];
-    const akBarrel = MeshBuilder.CreateCylinder(`ak_b_${id}`, { diameter: 0.046, height: 0.54, tessellation: 8 }, scene);
+    const akBarrel = MeshBuilder.CreateCylinder(`ak_b_${id}`, { diameter: 0.046, height: 0.54, tessellation: weaponTess }, scene);
     akBarrel.rotation.x = Math.PI * 0.5;
     akBarrel.position.set(0, 0.065, 0.22);
     akBarrel.material = bank.gunMetal;
@@ -896,7 +948,7 @@ export function createPigeonRig(
     akMag.material = bank.gunWood;
     akParts.push(akMag);
 
-    weaponMeshes.ak47 = mergeJointParts(akParts, gunNode, `pigeon_w_ak47_${id}`, allMeshes);
+    weaponMeshes.ak47 = mergeJointParts(akParts, gunNode, `pigeon_w_ak47_${id}`, allMeshes, flatShaded);
 
     // (c) MP7
     const mp7Parts: Mesh[] = [];
@@ -905,7 +957,7 @@ export function createPigeonRig(
     mp7Body.material = bank.gunMetal;
     mp7Parts.push(mp7Body);
 
-    const mp7Barrel = MeshBuilder.CreateCylinder(`mp7_b_${id}`, { diameter: 0.042, height: 0.16, tessellation: 8 }, scene);
+    const mp7Barrel = MeshBuilder.CreateCylinder(`mp7_b_${id}`, { diameter: 0.042, height: 0.16, tessellation: weaponTess }, scene);
     mp7Barrel.rotation.x = Math.PI * 0.5;
     mp7Barrel.position.set(0, 0.058, 0.28);
     mp7Barrel.material = bank.gunMetal;
@@ -922,7 +974,7 @@ export function createPigeonRig(
     mp7Mag.material = bank.gunMetal;
     mp7Parts.push(mp7Mag);
 
-    weaponMeshes.mp7 = mergeJointParts(mp7Parts, gunNode, `pigeon_w_mp7_${id}`, allMeshes);
+    weaponMeshes.mp7 = mergeJointParts(mp7Parts, gunNode, `pigeon_w_mp7_${id}`, allMeshes, flatShaded);
 
     // (d) UZI
     const uziParts: Mesh[] = [];
@@ -931,7 +983,7 @@ export function createPigeonRig(
     uziBody.material = bank.gunMetal;
     uziParts.push(uziBody);
 
-    const uziBarrel = MeshBuilder.CreateCylinder(`uzi_b_${id}`, { diameter: 0.044, height: 0.12, tessellation: 8 }, scene);
+    const uziBarrel = MeshBuilder.CreateCylinder(`uzi_b_${id}`, { diameter: 0.044, height: 0.12, tessellation: weaponTess }, scene);
     uziBarrel.rotation.x = Math.PI * 0.5;
     uziBarrel.position.set(0, 0.062, 0.21);
     uziBarrel.material = bank.gunMetal;
@@ -942,26 +994,26 @@ export function createPigeonRig(
     uziMag.material = bank.gunMetal;
     uziParts.push(uziMag);
 
-    weaponMeshes.uzi = mergeJointParts(uziParts, gunNode, `pigeon_w_uzi_${id}`, allMeshes);
+    weaponMeshes.uzi = mergeJointParts(uziParts, gunNode, `pigeon_w_uzi_${id}`, allMeshes, flatShaded);
 
     // (e) BOM
     const bombParts: Mesh[] = [];
-    const bOrb = MeshBuilder.CreateSphere(`bomb_orb_${id}`, { diameter: 0.19, segments: 10 }, scene);
+    const bOrb = MeshBuilder.CreateSphere(`bomb_orb_${id}`, { diameter: 0.19, segments: weaponTess }, scene);
     bOrb.position.set(0, 0.02, 0.06);
     bOrb.material = bank.gunMetal;
     bombParts.push(bOrb);
 
-    const bBand = MeshBuilder.CreateCylinder(`bomb_band_${id}`, { diameter: 0.2, height: 0.045, tessellation: 10 }, scene);
+    const bBand = MeshBuilder.CreateCylinder(`bomb_band_${id}`, { diameter: 0.2, height: 0.045, tessellation: weaponTess }, scene);
     bBand.position.set(0, 0.02, 0.06);
     bBand.material = bank.gunWood;
     bombParts.push(bBand);
 
-    const bLed = MeshBuilder.CreateSphere(`bomb_led_${id}`, { diameter: 0.06, segments: 6 }, scene);
+    const bLed = MeshBuilder.CreateSphere(`bomb_led_${id}`, { diameter: 0.06, segments: Math.min(6, weaponTess) }, scene);
     bLed.position.set(0, 0.12, 0.06);
     bLed.material = bank.glintRed;
     bombParts.push(bLed);
 
-    weaponMeshes.bomb = mergeJointParts(bombParts, gunNode, `pigeon_w_bomb_${id}`, allMeshes);
+    weaponMeshes.bomb = mergeJointParts(bombParts, gunNode, `pigeon_w_bomb_${id}`, allMeshes, flatShaded);
 
     for (const key of Object.keys(weaponMeshes) as WeaponId[]) {
       weaponMeshes[key]?.setEnabled(key === 'ak47');
@@ -970,7 +1022,7 @@ export function createPigeonRig(
     const gunParts: Mesh[] = [];
     const barrel = MeshBuilder.CreateCylinder(
       `pigeon_gunBarrel_${id}`,
-      { diameter: 0.056, height: 0.34, tessellation: 8 },
+      { diameter: 0.056, height: 0.34, tessellation: weaponTess },
       scene,
     );
     barrel.rotation.x = Math.PI * 0.5;
@@ -980,7 +1032,7 @@ export function createPigeonRig(
 
     const cylinder = MeshBuilder.CreateCylinder(
       `pigeon_gunCyl_${id}`,
-      { diameter: 0.092, height: 0.11, tessellation: 8 },
+      { diameter: 0.092, height: 0.11, tessellation: weaponTess },
       scene,
     );
     cylinder.rotation.x = Math.PI * 0.5;
@@ -998,7 +1050,7 @@ export function createPigeonRig(
     grip.material = bank.gunWood;
     gunParts.push(grip);
 
-    mergeJointParts(gunParts, gunNode, `pigeon_gunMerged_${id}`, allMeshes);
+    mergeJointParts(gunParts, gunNode, `pigeon_gunMerged_${id}`, allMeshes, flatShaded);
   }
 
   const muzzleFlashMesh = MeshBuilder.CreateCylinder(
